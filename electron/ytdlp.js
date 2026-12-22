@@ -11,6 +11,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
+import { youtubeId, isInstagramUrl, isInstagramShare, isYoutubeUrl, limpaLink, siteDe } from './links.js';
+
+export { youtubeId, isInstagramUrl, isYoutubeUrl };
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
 const DAY = 24 * 3600 * 1000;
@@ -18,26 +21,29 @@ const DAY = 24 * 3600 * 1000;
 // falhas que normalmente somem atualizando o yt-dlp (o YouTube muda e o yt-dlp acompanha)
 const UPDATABLE = /HTTP Error 403|HTTP Error 400|nsig|n challenge|signature|Unable to extract|Requested format is not available|PO Token|JavaScript runtime|jsc|Precondition check failed|Failed to extract any player response|unable to download video data|Some formats may be missing|Only images are available/i;
 
-// id de 11 caracteres de um link do YouTube (watch?v=, youtu.be/, shorts/, embed/, live/)
-export function youtubeId(u) {
-  const m = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/.exec(String(u || ''));
-  return m ? m[1] : null;
-}
+// o site barrou esta rede ou quer login: atualizar o yt-dlp não resolve (e insistir piora)
+const BLOQUEIO = /confirm you.re not a bot|HTTP Error 429|Too Many Requests|rate.?limit/i;
+const PEDE_LOGIN = /confirm you.re not a bot|HTTP Error 429|Too Many Requests|rate.?limit|confirm your age|age-restricted|inappropriate for some users|members-only|Join this channel|Private video|login required|log ?in|empty media response|--cookies/i;
+export const pedeConta = (raw) => PEDE_LOGIN.test(String(raw || ''));
+// o corte pela internet (só o trecho) é feito pelo FFmpeg, que às vezes leva 403 mesmo com o vídeo liberado
+const CORTE_FALHOU = /403 Forbidden|HTTP Error 403|ffmpeg exited with code|Server returned/i;
 
-export const isInstagramUrl = (u) => /^https?:\/\/(www\.)?instagram\.com\/(p|reel|reels|tv)\/[\w-]+/i.test(String(u || '').trim());
-
-export const isYoutubeUrl = (u) => /^https?:\/\/([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(String(u || '').trim());
-
-export function friendlyError(raw) {
+export function friendlyError(raw, { comConta = false } = {}) {
   const e = String(raw || '');
-  if (/instagram/i.test(e) && /login|log in|cookies|rate-limit|empty media response|not available/i.test(e)) return 'O Instagram não liberou esse post sem login (é privado, tem restrição ou o Instagram bloqueou por excesso de pedidos). Posts e reels públicos costumam funcionar; tente de novo mais tarde ou salve o vídeo pelo app do Instagram.';
+  if (/instagram/i.test(e) && /login|log in|cookies|rate-limit|429|Too Many|empty media response|not available/i.test(e)) return comConta
+    ? 'O Instagram não liberou esse post nem com a sua conta (o perfil é privado e você não segue, o post foi apagado ou a sessão venceu). Saia da conta aqui embaixo, entre de novo e tente outra vez.'
+    : 'O Instagram só mostra esse post para quem está logado. Entre com a sua conta para baixar.';
+  if (BLOQUEIO.test(e)) {
+    return comConta
+      ? 'O YouTube continua recusando downloads agora, mesmo com a sua conta. Espere uma hora ou troque de rede (por exemplo, a internet do celular).'
+      : 'O YouTube está barrando downloads desta rede (acontece quando muita gente usa a mesma internet, como no trabalho). O vídeo está normal: entre com a sua conta, espere um pouco ou troque de rede (a internet do celular, por exemplo).';
+  }
   if (/Private video/i.test(e)) return 'Esse vídeo é privado.';
-  if (/confirm your age|age-restricted|inappropriate for some users/i.test(e)) return 'Vídeo com restrição de idade: o YouTube só libera com login.';
+  if (/confirm your age|age-restricted|inappropriate for some users/i.test(e)) return comConta ? 'Vídeo com restrição de idade: o YouTube não liberou nem com a sua conta (ela precisa ter a idade confirmada).' : 'Vídeo com restrição de idade: o YouTube só libera com login. Entre com a sua conta para baixar.';
   if (/members-only|Join this channel/i.test(e)) return 'Vídeo exclusivo para membros do canal.';
   if (/live event will begin|Premieres in|This live event|is_live/i.test(e)) return 'É uma transmissão ao vivo ou estreia que ainda não terminou.';
   if (/Video unavailable|This video is unavailable|has been removed|not available in your country/i.test(e)) return 'Vídeo indisponível (removido, bloqueado ou não liberado no Brasil).';
   if (/Unsupported URL|is not a valid URL|Incomplete YouTube ID/i.test(e)) return 'Link não reconhecido. Copie o endereço do vídeo no YouTube (barra do navegador ou "Compartilhar").';
-  if (/confirm you.re not a bot/i.test(e)) return 'O YouTube pediu uma verificação anti-robô. Espere alguns minutos e tente de novo.';
   if (/getaddrinfo|Failed to resolve|timed out|Connection refused|network is unreachable|Temporary failure|No connection/i.test(e)) return 'Sem conexão com a internet (ou o YouTube não respondeu). Confira a rede e tente de novo.';
   const last = (e.match(/ERROR:[^\r\n]*/g) || []).pop();
   return last ? `Não foi possível baixar: ${last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([A-Za-z0-9_-]{11}:\s*)?/, '')}` : 'Não foi possível baixar o áudio.';
@@ -48,7 +54,7 @@ const hhmmss = (s) => {
   return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
-export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = outDir, log = () => {} }) {
+export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = outDir, log = () => {}, cookiesDe = async () => null, runner = null }) {
   const exe = path.join(binDir, 'yt-dlp.exe');
   const statePath = path.join(binDir, 'yt-dlp.json');
   let proc = null, abortCtl = null, cancelled = false, busy = null;
@@ -56,10 +62,14 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
   const readState = () => { try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { return {}; } };
   const writeState = (p) => { fs.mkdirSync(binDir, { recursive: true }); fs.writeFileSync(statePath, JSON.stringify({ ...readState(), ...p })); };
 
-  function run(args, { onLine, timeout = 0, track = true } = {}) {
+  function run(args, opts = {}) {
+    if (runner) return runner(args, opts);   // (testes: respostas prontas no lugar do yt-dlp)
+    return executa(exe, args, opts);
+  }
+  function executa(prog, args, { onLine, timeout = 0, track = true } = {}) {
     return new Promise((resolve) => {
       let out = '', err = '', bufO = '', bufE = '';
-      const p = spawn(exe, args, {
+      const p = spawn(prog, args, {
         windowsHide: true,
         env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
       });
@@ -124,7 +134,21 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
   }
 
   /** channel: 'stable' (padrão do -U) ou 'nightly' */
-  async function update({ channel, onStage } = {}) {
+  // Uma atualização por vez: a conferência de abertura do app e a de um download podiam rodar juntas e uma derrubava a
+  // outra ("Unable to remove the old version"). Quem chega depois espera a que já está em andamento.
+  let atualizando = null;
+  async function update(opts = {}) {
+    while (atualizando) {
+      const a = atualizando;
+      const r = await a.p.catch(() => null);
+      if (r && (opts.channel || 'stable') === a.canal) return r;
+    }
+    const canal = opts.channel || readState().channel || 'stable';
+    const p = atualiza({ ...opts, channel: canal });
+    atualizando = { p, canal };
+    try { return await p; } finally { atualizando = null; }
+  }
+  async function atualiza({ channel, onStage } = {}) {
     if (!fs.existsSync(exe)) { await install(onStage); return status(); }
     const ch = channel || readState().channel || 'stable';
     onStage?.({ stage: 'update', text: ch === 'nightly' ? 'Atualizando o yt-dlp (versão noturna)…' : 'Procurando atualização do yt-dlp…' });
@@ -137,7 +161,8 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
   }
 
   async function ensure(onStage) {
-    if (!fs.existsSync(exe)) { await install(onStage); return; }
+    if (atualizando) await atualizando.p.catch(() => {});
+    if (!fs.existsSync(exe)) { await update({ onStage }); return; }
     if (Date.now() - (readState().checkedAt || 0) > DAY) {
       try { await update({ onStage }); } catch (e) { log(`verificação diária do yt-dlp falhou: ${e.message}`); }
     }
@@ -158,7 +183,14 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
     return ['-f', `bv*${lim}+ba/b${lim}/bv*+ba/b`, '-S', ordem, '--merge-output-format', 'mp4'];
   }
 
-  async function once({ url, start, end, kind, qualidade }, onProgress) {
+  // corta no computador um arquivo já baixado inteiro
+  async function cortar(src, dest, ini, fim, video) {
+    const r = await executa(path.join(ffmpegDir, 'ffmpeg.exe'), ['-v', 'error', '-nostdin', '-y', '-ss', String(ini), ...(fim ? ['-t', String(fim - ini)] : []), '-i', src,
+      ...(video ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'] : ['-vn', '-c:a', 'aac', '-b:a', '192k']), dest]);
+    return r.code === 0 && fs.existsSync(dest) ? '' : (r.err || 'corte falhou');
+  }
+
+  async function once({ url, start, end, kind, qualidade, inteiro = false, cookies = null }, onProgress) {
     const video = kind === 'video';
     const dir = video ? videoDir : outDir;
     fs.mkdirSync(dir, { recursive: true });
@@ -168,6 +200,9 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
     const temFim = Number.isFinite(end) && end > ini;
     const sect = ini > 0 || temFim;
     const suffix = sect ? ` [${hhmmss(ini).replace(/:/g, '.')}-${temFim ? hhmmss(end).replace(/:/g, '.') : 'fim'}]` : '';
+    // "inteiro": baixa o vídeo todo numa pasta temporária e corta aqui (quando o corte pela internet é recusado)
+    const tmpDir = sect && inteiro ? fs.mkdtempSync(path.join(os.tmpdir(), 'munnin-yt-')) : null;
+    const saida = tmpDir || dir;
     const args = [
       '--ignore-config', '--no-playlist', '--no-mtime', '--newline', '--progress',
       '--progress-template', 'download:MCPROG %(progress._percent_str)s',
@@ -177,51 +212,95 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
         ? formatoVideo(qualidade)
         : ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x', '--audio-format', 'm4a', '--audio-quality', '0']),
       '--windows-filenames', '--trim-filenames', '150',
-      '-o', path.join(dir, `%(title)s${suffix}.%(ext)s`),
+      ...(cookies ? ['--cookies', cookies] : []),
+      '-o', path.join(saida, `%(title)s${suffix}.%(ext)s`),
       '--print-to-file', 'after_move:filepath', printFile,
     ];
-    if (sect) args.push('--download-sections', `*${ini}-${temFim ? end : 'inf'}`, '--force-keyframes-at-cuts');
+    if (sect && !tmpDir) args.push('--download-sections', `*${ini}-${temFim ? end : 'inf'}`, '--force-keyframes-at-cuts');
     args.push('--', url.trim());
     let lastErr = '';
     const r = await run(args, {
       onLine: (line, which) => {
         const m = /^MCPROG\s+([\d.]+)%/.exec(line);
-        if (m) onProgress?.({ stage: 'download', text: video ? 'Baixando o vídeo…' : 'Baixando o áudio…', pct: Math.min(1, Number(m[1]) / 100) });
+        if (m) onProgress?.({ stage: 'download', text: tmpDir ? 'Baixando inteiro para cortar aqui…' : video ? 'Baixando o vídeo…' : 'Baixando o áudio…', pct: Math.min(1, Number(m[1]) / 100) });
         else if (/^\[(ExtractAudio|FixupM4a|ffmpeg|Merger)\]/.test(line)) onProgress?.({ stage: 'convert', text: video ? 'Juntando imagem e som…' : 'Preparando o arquivo de áudio…' });
         else if (/^\[youtube\]/.test(line)) onProgress?.({ stage: 'info', text: 'Lendo o vídeo no YouTube…' });
+        else if (/^\[instagram\]/i.test(line)) onProgress?.({ stage: 'info', text: 'Lendo o post no Instagram…' });
         if (which === 'err' && /^ERROR:/.test(line)) lastErr = line;
       },
     });
     let file = '';
     try { file = fs.readFileSync(printFile, 'utf8').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() || ''; } catch { /* sem arquivo */ }
     fs.rmSync(printFile, { force: true });
+    if (tmpDir) {
+      try {
+        if (r.code !== 0 || !file || !fs.existsSync(file)) return { ok: false, err: `${lastErr}\n${r.err}`.trim(), code: r.code };
+        if (cancelled) return { ok: false, err: 'cancelado' };
+        onProgress?.({ stage: 'convert', text: 'Cortando o trecho…' });
+        const dest = path.join(dir, path.basename(file));
+        const e = await cortar(file, dest, ini, temFim ? end : 0, video);
+        if (e || cancelled) { fs.rmSync(dest, { force: true }); return { ok: false, err: `ERROR: corte do trecho: ${e || 'cancelado'}` }; }
+        return { ok: true, path: dest, title: path.basename(dest).replace(/\.[^.]+$/, '') };
+      } finally { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); }
+    }
     if (r.code === 0 && file && fs.existsSync(file)) return { ok: true, path: file, title: path.basename(file).replace(/\.[^.]+$/, '') };
     return { ok: false, err: `${lastErr}\n${r.err}`.trim(), code: r.code };
   }
 
-  /** baixa o áudio (ou o vídeo, kind: 'video') de um link do YouTube; start/end (s) opcionais para só um trecho */
+  // link curto do botão "Compartilhar" do Instagram: segue o redirecionamento até o endereço do post
+  async function resolveLink(url) {
+    if (!isInstagramShare(url)) return limpaLink(url);
+    try {
+      const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(12000) });
+      r.body?.cancel().catch(() => {});
+      let alvo = r.url;
+      // sem login o Instagram manda para a tela de entrada, com o post no ?next=
+      const next = new URL(alvo).searchParams.get('next');
+      if (next) alvo = new URL(next, 'https://www.instagram.com').href;
+      if (isInstagramUrl(alvo) && !isInstagramShare(alvo)) return limpaLink(alvo);
+    } catch (e) { log(`link curto do Instagram: ${e.message}`); }
+    throw new Error('Não consegui abrir esse link curto do Instagram. Abra o post no navegador e copie o endereço da barra (instagram.com/reel/…).');
+  }
+
+  /** Baixa o áudio (ou o vídeo, kind: 'video') de um link do YouTube/Instagram; start/end (s) opcionais para só um trecho.
+   * Primeiro sem conta; se o site pedir login e houver uma conta conectada, tenta com ela. O erro leva `conta` (o site)
+   * quando entrar com a conta pode resolver. */
   async function download({ url, start, end, kind, qualidade = '1080' }, onProgress) {
     if (busy) throw new Error('Já existe um download em andamento.');
     if (!isYoutubeUrl(url) && !isInstagramUrl(url)) throw new Error('Cole um link do YouTube (youtube.com ou youtu.be) ou do Instagram (post ou reel).');
     cancelled = false;
     busy = true;
+    const site = siteDe(url);
+    const lendo = site === 'instagram' ? 'Lendo o post no Instagram…' : 'Lendo o vídeo no YouTube…';
+    let cookies = null;
     try {
+      url = await resolveLink(url);
       await ensure(onProgress);
       if (cancelled) throw new Error('Download cancelado.');
-      for (let attempt = 0; ; attempt++) {
-        onProgress?.({ stage: 'info', text: 'Lendo o vídeo no YouTube…' });
-        const r = await once({ url, start, end, kind, qualidade }, onProgress);
+      let inteiro = false, atualizou = 0, maxAtual = 2;
+      const sect = start > 0 || Number.isFinite(end);
+      for (let n = 1; ; n++) {
+        onProgress?.({ stage: 'info', text: cookies ? `${lendo.slice(0, -1)} com a sua conta…` : lendo });
+        const r = await once({ url, start, end, kind, qualidade, inteiro, cookies }, onProgress);
         if (r.ok) return r;
         if (cancelled) throw new Error('Download cancelado.');
-        log(`falha no download (tentativa ${attempt + 1}): ${r.err.slice(-600)}`);
-        if (UPDATABLE.test(r.err) && attempt < 2) {
-          onProgress?.({ stage: 'update', text: attempt === 0 ? 'O YouTube mudou algo — atualizando o yt-dlp e tentando de novo…' : 'Ainda não deu — tentando a versão mais nova (noturna) do yt-dlp…' });
-          await update({ channel: attempt === 0 ? 'stable' : 'nightly', onStage: onProgress });
+        log(`falha no download (tentativa ${n}${cookies ? ', com conta' : ''}${inteiro ? ', inteiro' : ''}) ${url}: ${r.err.slice(-600)}`);
+        if (pedeConta(r.err)) {
+          if (!cookies && (cookies = await cookiesDe(site))) continue;
+          throw Object.assign(new Error(friendlyError(r.err, { comConta: !!cookies })), { conta: site });
+        }
+        if (sect && !inteiro && CORTE_FALHOU.test(r.err)) { inteiro = true; continue; }
+        // (na versão noturna uma vez basta: voltar para a estável seria andar para trás)
+        if (atualizou === 0) maxAtual = readState().channel === 'nightly' ? 1 : 2;
+        if (UPDATABLE.test(r.err) && atualizou < maxAtual) {
+          onProgress?.({ stage: 'update', text: atualizou === 0 ? 'O site mudou algo — atualizando o baixador e tentando de novo…' : 'Ainda não deu — tentando a versão mais nova (noturna) do baixador…' });
+          await update({ channel: atualizou === 0 ? readState().channel || 'stable' : 'nightly', onStage: onProgress });
+          atualizou++;
           continue;
         }
-        throw new Error(friendlyError(r.err));
+        throw new Error(friendlyError(r.err, { comConta: !!cookies }));
       }
-    } finally { busy = null; }
+    } finally { busy = null; if (cookies) fs.rmSync(cookies, { force: true }); }
   }
 
   /** pesquisa no YouTube (só a lista, sem abrir cada vídeo — é rápido) */
@@ -245,7 +324,7 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
         }));
       }
       log(`falha na pesquisa (tentativa ${attempt + 1}): ${r.err.slice(-400)}`);
-      if (UPDATABLE.test(r.err) && attempt < 1) { await update({}); continue; }
+      if (UPDATABLE.test(r.err) && !BLOQUEIO.test(r.err) && attempt < 1) { await update({}); continue; }
       throw new Error(friendlyError(r.err).replace('Não foi possível baixar', 'Não foi possível pesquisar'));
     }
   }
@@ -256,5 +335,5 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
     killTree(proc);
   }
 
-  return { status, update, ensure, download, search, cancel, isInstalled: () => fs.existsSync(exe) };
+  return { status, update, ensure, download, search, cancel, resolveLink, isInstalled: () => fs.existsSync(exe), ocupado: () => !!busy };
 }

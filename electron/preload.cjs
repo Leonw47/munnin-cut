@@ -56,6 +56,10 @@ contextBridge.exposeInMainWorld('api', {
   ytSearch: (q) => ipcRenderer.invoke('yt:search', q),
   ytTitulo: (url) => ipcRenderer.invoke('yt:titulo', url),
   onYtProgress: on('yt:progress'),
+  contasStatus: () => ipcRenderer.invoke('contas:status'),
+  contasEntrar: (site) => ipcRenderer.invoke('contas:entrar', site),
+  contasSair: (site) => ipcRenderer.invoke('contas:sair', site),
+  contasImportar: () => ipcRenderer.invoke('contas:importar'),
   fxCacheDone: (key) => ipcRenderer.invoke('fxcache:done', key),
 
   listDrafts: () => ipcRenderer.invoke('drafts:list'),

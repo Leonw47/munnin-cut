@@ -94,7 +94,7 @@ const r = await evaluate(`
   const sfxClip = await S().addSfx('churchBell', { time: 0 });
   const sfxPath = S().project.media.find((m) => m.name === 'Sino de igreja.wav')?.path;
   let yt;
-  try { const d = await window.api.ytDownload({ url: 'https://youtu.be/aqz-KE-bpKQ', start: 1, end: 4 }); yt = { ok: true, path: d.path, title: d.title }; }
+  try { const d = await window.api.ytDownload({ url: 'https://youtu.be/aqz-KE-bpKQ', start: 1, end: 4 }); yt = { ok: !d.erro, path: d.path, title: d.title, erro: d.erro }; }
   catch (e) { yt = { erro: e.message }; }
   const v15 = { sons: Object.keys(sfxL.index || {}).length, sfxDir: sfxL.dir, sfxClip: !!sfxClip, sfxPath, yt, ytStatus: await window.api.ytStatus() };
   // 1.7: limpeza da voz no pacote (worklet em dist/, análise no processo principal, exportação offline)

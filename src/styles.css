@@ -234,6 +234,8 @@ textarea { resize: vertical; width: 100%; }
 .yt-bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
 .yt-bar > div.indet { width: 30% !important; animation: ytindet 1.1s infinite ease-in-out; }
 @keyframes ytindet { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+.yt-contas { margin-top: 4px; }
+.yt-contas-box { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; padding: 9px; border-radius: 7px; background: rgba(255, 255, 255, 0.04); font-size: 12px; }
 .yt-err { margin-top: 8px; padding: 7px 9px; border-radius: 6px; background: rgba(255, 93, 93, 0.12); color: #ffb4b4; font-size: 11.5px; line-height: 1.45; }
 .yt-res { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
 .yt-item { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 6px; cursor: pointer; }

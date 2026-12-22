@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createMedia } from './media.js';
 import { createYtdlp, youtubeId } from './ytdlp.js';
+import { createContas, limpaSobras } from './contas.js';
 import { createVoz } from './voz.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -450,14 +451,27 @@ ipcMain.handle('meussons:escolher', async () => {
 // ---------- Áudio do YouTube (yt-dlp, sempre atualizado) ----------
 const youtubeDir = path.join(docsRoot, 'Áudios do YouTube');
 const youtubeVideoDir = path.join(docsRoot, 'Vídeos baixados');
+const logYt = (m) => fs.appendFile(path.join(logsDir, 'youtube.txt'), `${new Date().toISOString()} ${m}\n`, () => {});
+const contas = createContas({ BrowserWindow, session, pai: () => win, log: logYt });
+limpaSobras();
 const yt = createYtdlp({
   binDir: path.join(userDir, 'bin'), ffmpegDir: binDir, nodeExe: process.execPath, outDir: youtubeDir, videoDir: youtubeVideoDir,
-  log: (m) => fs.appendFile(path.join(logsDir, 'youtube.txt'), `${new Date().toISOString()} ${m}\n`, () => {}),
+  log: (m) => logYt(m), cookiesDe: (site) => contas.arquivo(site),
 });
 const ytSend = (e) => (p) => { if (!e.sender.isDestroyed()) e.sender.send('yt:progress', p); };
 ipcMain.handle('yt:status', () => yt.status());
 ipcMain.handle('yt:update', (e) => yt.update({ onStage: ytSend(e) }));
-ipcMain.handle('yt:download', (e, opts) => yt.download(opts || {}, ytSend(e)));
+// (o erro volta como dado: "conta" diz em qual site entrar com a conta pode resolver)
+ipcMain.handle('yt:download', async (e, opts) => {
+  try { return await yt.download(opts || {}, ytSend(e)); } catch (err) { return { erro: String(err.message || err), conta: err.conta || null }; }
+});
+ipcMain.handle('contas:status', () => contas.status());
+ipcMain.handle('contas:entrar', (_e, site) => contas.entrar(site));
+ipcMain.handle('contas:sair', (_e, site) => contas.sair(site));
+ipcMain.handle('contas:importar', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Escolher o cookies.txt', properties: ['openFile'], filters: [{ name: 'cookies.txt', extensions: ['txt'] }] });
+  return r.canceled ? null : contas.importar(r.filePaths[0]);
+});
 ipcMain.handle('yt:cancel', () => { yt.cancel(); return true; });
 ipcMain.handle('yt:folder', (_e, kind) => (kind === 'video' ? youtubeVideoDir : youtubeDir));
 ipcMain.handle('yt:search', (_e, q) => yt.search(q));
@@ -499,7 +513,7 @@ app.whenReady().then(() => {
   ytSessao.setPermissionCheckHandler((_wc, perm) => perm === 'fullscreen');
 });
 // verificação diária em segundo plano — só se o baixador já foi usado alguma vez
-app.whenReady().then(() => setTimeout(() => { if (!AUTOTEST && yt.isInstalled()) yt.ensure(() => {}).catch(() => {}); }, 20000));
+app.whenReady().then(() => setTimeout(() => { if (!AUTOTEST && yt.isInstalled() && !yt.ocupado()) yt.ensure(() => {}).catch(() => {}); }, 20000));
 
 // ---------- Legendas automáticas (whisper.cpp) ----------
 const CAPTION_MODELS = [

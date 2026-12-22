@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, Square, Plus, Music, Upload, Info, Scissors, Download, X, RefreshCw, FolderOpen, Trash2, Loader2, Search, Play } from 'lucide-react';
+import { Mic, Square, Plus, Music, Upload, Info, Scissors, Download, X, RefreshCw, FolderOpen, Trash2, Loader2, Search, Play, LogIn } from 'lucide-react';
 import { useStore, libView } from '../store.js';
 import { fmtTime } from '../shared/timeline.js';
 import { endDrag } from '../dnd.js';
@@ -7,6 +7,7 @@ import { ContextMenu, MenuItem, Toggle, Paginador, usePaginas } from '../compone
 import InlineTrim from '../components/InlineTrim.jsx';
 import YoutubePreview, { EscolhaQualidade, useQualidade } from '../components/YoutubePreview.jsx';
 import { dragMedia } from './MediaPanel.jsx';
+import { isYoutubeUrl, isInstagramUrl, comHttps } from '../../electron/links.js';
 
 const cleanErr = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -64,8 +65,9 @@ function Recorder() {
 }
 
 // Baixa o áudio de um vídeo do YouTube (yt-dlp, atualizado sozinho) e já põe no projeto.
-const isYtUrl = (u) => /^\s*(https?:\/\/)?([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(u || '');
-const isIgUrl = (u) => /^\s*(https?:\/\/)?(www\.)?instagram\.com\/(p|reel|reels|tv)\/[\w-]+/i.test(u || '');
+const isYtUrl = (u) => !/\s/.test((u || '').trim()) && isYoutubeUrl(comHttps(u));
+const isIgUrl = (u) => !/\s/.test((u || '').trim()) && isInstagramUrl(comHttps(u));
+const NOME_SITE = { youtube: 'YouTube', instagram: 'Instagram' };
 const fmtViews = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',')} mi` : n >= 1e3 ? `${Math.round(n / 1e3)} mil` : String(n || 0));
 
 // Link ou pesquisa do YouTube → prévia (para conferir o vídeo e escolher o trecho) → baixa áudio ou vídeo.
@@ -82,9 +84,13 @@ export function YoutubeImport() {
   const [res, setRes] = useState(null); // resultados da pesquisa
   const [prev, setPrev] = useState(null); // vídeo aberto na prévia
   const [ultimo, setUltimo] = useState(null); // escolhas da última prévia (áudio/vídeo, linha do tempo)
+  const [contas, setContas] = useState(null);       // { youtube, instagram }: conta conectada?
+  const [pedeConta, setPedeConta] = useState(null);   // { site, opts }: o site pediu login neste download
+  const [entrando, setEntrando] = useState(false);
+  const [verContas, setVerContas] = useState(false);
   const [qualidade, setQualidade] = useQualidade(); // vídeo do Instagram (no YouTube, escolhida na prévia)
 
-  const refresh = () => window.api.ytStatus().then(setStatus).catch(() => {});
+  const refresh = () => { window.api.ytStatus().then(setStatus).catch(() => {}); window.api.contasStatus().then(setContas).catch(() => {}); };
   useEffect(() => { refresh(); }, []);
   useEffect(() => window.api.onYtProgress((p) => setProg(p)), []);
   useEffect(() => {
@@ -98,12 +104,14 @@ export function YoutubeImport() {
     setPrev(null);
     setUltimo({ kind: opts.kind, toTimeline: opts.toTimeline });
     setErr('');
+    setPedeConta(null);
     const at = useStore.getState().time;
     setBusy(true);
     setProg({ stage: 'info', text: 'Preparando…' });
     try {
-      const url = /^https?:\/\//i.test(opts.url) ? opts.url : `https://${opts.url.replace(/^\/+/, '')}`;
+      const url = comHttps(opts.url);
       const r = await window.api.ytDownload({ url, start: opts.start, end: opts.end, kind: opts.kind, qualidade: opts.qualidade || qualidade });
+      if (r.erro) { if (r.conta) setPedeConta({ site: r.conta, opts }); throw new Error(r.erro); }
       const [id] = await useStore.getState().importPaths([r.path]);
       if (id && opts.toTimeline) useStore.getState().addMedia(id, opts.kind === 'video' ? {} : { target: 'audio', time: at });
       const onde = opts.toTimeline ? (opts.kind === 'video' ? 'foi para o fim da faixa principal' : 'foi adicionado à linha do tempo') : 'está na biblioteca';
@@ -120,12 +128,42 @@ export function YoutubeImport() {
     }
   };
 
-  const abrir = (v) => { setErr(''); setPrev(v); };
+  // login na página do próprio site (janela separada); depois repete o download que tinha parado
+  const entrar = async (site, repetir) => {
+    if (entrando) return;
+    setEntrando(true);
+    try {
+      const r = await window.api.contasEntrar(site);
+      setContas({ youtube: r.youtube, instagram: r.instagram });
+      if (r.ok) {
+        setErr('');
+        setPedeConta(null);
+        useStore.getState().toastMsg(`Conta do ${NOME_SITE[site]} conectada.`);
+        if (repetir) baixar(repetir);
+      } else if (r.recusado) {
+        setVerContas(true);
+        setErr('O Google não aceitou o login nesta janela. Use "Importar cookies.txt": no navegador em que você já está logado, exporte o cookies.txt do YouTube com uma extensão e escolha o arquivo aqui.');
+      }
+    } catch (e) { setErr(cleanErr(e)); } finally { setEntrando(false); }
+  };
+  const sair = async (site) => { setContas(await window.api.contasSair(site)); useStore.getState().toastMsg(`Conta do ${NOME_SITE[site]} desconectada deste computador.`); };
+  const importarCookies = async () => {
+    try {
+      const r = await window.api.contasImportar();
+      if (!r) return;
+      setContas(r);
+      setErr('');
+      const quais = Object.keys(NOME_SITE).filter((k) => r[k]).map((k) => NOME_SITE[k]);
+      useStore.getState().toastMsg(quais.length ? `Conta conectada: ${quais.join(' e ')}.` : 'O arquivo foi lido, mas não tem uma sessão aberta. Entre no site pelo navegador e exporte de novo.', quais.length ? 'info' : 'err', 5000);
+    } catch (e) { setErr(cleanErr(e)); }
+  };
+
+  const abrir = (v) => { setErr(''); setPedeConta(null); setPrev(v); };
   const ir = async () => {
     const txt = q.trim();
     setErr('');
     if (!txt) { setErr('Cole um link do YouTube ou escreva o que quer procurar.'); return; }
-    if (isIgUrl(txt)) { baixar({ url: txt.startsWith('http') ? txt : `https://${txt}`, kind: 'video', toTimeline: true }); return; }
+    if (isIgUrl(txt)) { baixar({ url: txt, kind: 'video', toTimeline: true }); return; }
     if (isYtUrl(txt)) {
       const info = await window.api.ytTitulo(txt).catch(() => null);
       if (!info?.id) { setErr('Link não reconhecido. Copie o endereço do vídeo no YouTube (barra do navegador ou "Compartilhar").'); return; }
@@ -194,7 +232,17 @@ export function YoutubeImport() {
           <div className="yt-bar"><div style={{ width: `${pct != null ? pct : 100}%` }} className={pct == null ? 'indet' : ''} /></div>
         </div>
       )}
-      {err && <div className="yt-err">{err}</div>}
+      {err && (
+        <div className="yt-err">
+          {err}
+          {pedeConta && !busy && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+              {!contas?.[pedeConta.site] && <button className="btn small primary yt-entrar" disabled={entrando} onClick={() => entrar(pedeConta.site, pedeConta.opts)}><LogIn size={12} /> Entrar no {NOME_SITE[pedeConta.site]}</button>}
+              <button className="btn small" disabled={entrando} onClick={() => baixar(pedeConta.opts)}><RefreshCw size={12} /> Tentar de novo</button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="hint" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span style={{ flex: 1, minWidth: 140 }}>
           {status?.installed
@@ -206,6 +254,23 @@ export function YoutubeImport() {
         </button>
         <button className="btn small ghost" title="Abrir a pasta dos áudios baixados" onClick={async () => window.api.openPath(await window.api.ytFolder('audio'))}><FolderOpen size={12} /></button>
         <button className="btn small ghost" title="Abrir a pasta dos vídeos baixados (YouTube e Instagram)" onClick={async () => window.api.openPath(await window.api.ytFolder('video'))}>Vídeos</button>
+      </div>
+      <div className="yt-contas">
+        <button className="btn small ghost" onClick={() => setVerContas((v) => !v)} title="Só é preciso para os vídeos que o site não libera sem login"><LogIn size={12} /> Minha conta{contas && (contas.youtube || contas.instagram) ? ` (${Object.keys(NOME_SITE).filter((k) => contas[k]).map((k) => NOME_SITE[k]).join(' e ')})` : ''}</button>
+        {verContas && (
+          <div className="yt-contas-box">
+            {Object.entries(NOME_SITE).map(([site, nome]) => (
+              <div key={site} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ flex: 1 }}>{nome}{contas?.[site] ? ' · conectada' : ''}</span>
+                {contas?.[site]
+                  ? <button className="btn small" onClick={() => sair(site)}>Sair</button>
+                  : <button className="btn small" disabled={entrando} onClick={() => entrar(site)}>Entrar</button>}
+              </div>
+            ))}
+            <button className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={importarCookies}>Importar cookies.txt…</button>
+            <div className="hint">Opcional: só entra em uso quando o site recusa o download sem login. Você digita a senha na página do próprio site; o Munnin Cut guarda apenas a sessão, neste computador. Baixar muitos vídeos seguidos com a conta pode fazer o site limitar essa conta.</div>
+          </div>
+        )}
       </div>
       <div className="hint" style={{ marginTop: 4 }}>Use só o que você tem direito de usar (próprio, liberado ou com autorização).</div>
       {prev && <YoutubePreview video={prev} inicial={ultimo} onClose={() => setPrev(null)} onBaixar={baixar} />}
