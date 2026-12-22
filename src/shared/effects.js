@@ -1964,3 +1964,500 @@ EFFECTS.push(
   },
 );
 setLayerRes({ fire: 0.5, fireFrame: 0.5, smoke: 0.35, underwater: 0.5, sparks: 0.6, explosion: 0.6 });
+
+// =====================================================================================
+// Distorções das transições (masktrans.js): começam e terminam em zero, com o pico no meio
+// =====================================================================================
+const picoJs = (t, D) => Math.sin(Math.PI * clamp01(t / Math.max(0.05, D)));
+const picoFf = (D) => `sin(PI*clip(T/${n4(Math.max(0.05, D))},0,1))`;
+export const TRANS_FX = {
+  tfSwirl: distort(
+    (x, y, W, H, t, D) => {
+      const m = Math.min(W, H), ux = x - W / 2, uy = y - H / 2, q = Math.max(0, 1 - Math.hypot(ux, uy) / (0.95 * m));
+      const th = 5 * picoJs(t, D) * q * q, c = Math.cos(th), s = Math.sin(th);
+      return [ux * c - uy * s - ux, ux * s + uy * c - uy];
+    },
+    (D) => {
+      const th = `(5*${picoFf(D)}*pow(max(0,1-(${fR})/(0.95*${fM})),2))`;
+      return [`(X-W/2)*cos(${th})-(Y-H/2)*sin(${th})-(X-W/2)`, `(X-W/2)*sin(${th})+(Y-H/2)*cos(${th})-(Y-H/2)`];
+    },
+  ),
+  tfDrop: distort(
+    (x, y, W, H, t, D) => {
+      const m = Math.min(W, H), ux = x - W / 2, uy = y - H / 2, r = Math.hypot(ux, uy);
+      const a = (0.055 * m * picoJs(t, D) * Math.sin(r / m * 26 - 16 * t / D)) / Math.max(r, 1);
+      return [ux * a, uy * a];
+    },
+    (D) => {
+      const a = `(0.055*${fM}*${picoFf(D)}*sin((${fR})/${fM}*26-16*T/${n4(D)})/max(${fR},1))`;
+      return [`(X-W/2)*${a}`, `(Y-H/2)*${a}`];
+    },
+  ),
+  tfLiquid: distort(
+    (x, y, W, H, t, D) => {
+      const m = Math.min(W, H), a = 0.11 * m * picoJs(t, D), q = t / D;
+      return [a * Math.sin(y / m * 9 + 5 * q + 1.4 * Math.sin(x / m * 5)), a * Math.sin(x / m * 8 - 4 * q + 1.6 * Math.sin(y / m * 6))];
+    },
+    (D) => {
+      const a = `0.11*${fM}*${picoFf(D)}`, q = `(T/${n4(D)})`;
+      return [`${a}*sin(Y/${fM}*9+5*${q}+1.4*sin(X/${fM}*5))`, `${a}*sin(X/${fM}*8-4*${q}+1.6*sin(Y/${fM}*6))`];
+    },
+  ),
+  tfBulge: distort(
+    (x, y, W, H, t, D) => {
+      const m = Math.min(W, H), ux = x - W / 2, uy = y - H / 2, a = -0.85 * picoJs(t, D) * Math.exp(-((Math.hypot(ux, uy) / (0.55 * m)) ** 2));
+      return [ux * a, uy * a];
+    },
+    (D) => {
+      const a = `(-0.85*${picoFf(D)}*exp(-pow((${fR})/(0.55*${fM}),2)))`;
+      return [`(X-W/2)*${a}`, `(Y-H/2)*${a}`];
+    },
+  ),
+};
+
+// =====================================================================================
+// v1.14 — Atmosfera (clima, natureza, céu) e mais luz. Tudo em "layer": o mesmo desenho na prévia e na exportação
+// =====================================================================================
+FX_CATS.splice(FX_CATS.findIndex((c) => c.id === 'softlight'), 0, { id: 'atmos', name: 'Atmosfera' });
+
+const frac = (v) => v - Math.floor(v);
+// entrada e saída suaves (o efeito não aparece nem some de repente)
+const borda = (t, D, s = 0.35) => Math.min(sm01(t / Math.min(s, D / 3)), sm01((D - t) / Math.min(s, D / 3)));
+const luzRadial = (ctx, x, y, r, cor, a) => mancha(ctx, x, y, r, cor, a, 0.35);
+// bancos de névoa: manchas largas e achatadas que andam devagar e dão a volta no quadro
+function nevoa(ctx, W, H, t, seed, { n, y0, y1, r, cor, a, vel }) {
+  const m = Math.max(W, H);
+  for (let i = 0; i < n; i++) {
+    const R = m * r * (0.7 + 0.6 * rnd(seed, i, 1)), span = W + R * 4;
+    const x = frac(rnd(seed, i, 2) + (t * vel * (0.6 + 0.8 * rnd(seed, i, 3)) * m) / span) * span - R * 2;
+    const y = H * (y0 + (y1 - y0) * rnd(seed, i, 4)) + Math.sin(t * 0.4 + i) * m * 0.012;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(2, 0.75);
+    mancha(ctx, 0, 0, R, cor, a * (0.6 + 0.4 * Math.sin(t * 0.5 + i * 2.1)) * (0.6 + 0.4 * rnd(seed, i, 5)), 0.5);
+    ctx.restore();
+  }
+}
+// partícula que cai girando (folhas, pétalas, penas): posição, giro e "virada" 3D
+function caindo(ctx, W, H, t, seed, n, { tam, vel, vento, balanco }, desenha) {
+  const m = Math.min(W, H);
+  for (let i = 0; i < n; i++) {
+    const z = 0.55 + 0.75 * rnd(seed, i, 1), s = m * tam * z, span = H + s * 6;
+    const y = frac(rnd(seed, i, 2) + (t * vel * m * z) / span) * span - s * 3;
+    const larg = W + s * 6;
+    const x = frac(rnd(seed, i, 3) + (t * vento * m * z) / larg) * larg - s * 3 + Math.sin(t * (0.9 + rnd(seed, i, 4)) + i * 1.9) * m * balanco;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rnd(seed, i, 5) * TAU + t * (rnd(seed, i, 6) - 0.5) * 2.6);
+    ctx.scale(1, 0.25 + 0.75 * Math.abs(Math.cos(t * (0.8 + 1.4 * rnd(seed, i, 7)) + i)));
+    desenha(ctx, s, i, z);
+    ctx.restore();
+  }
+}
+function raio(ctx, x0, y0, x1, y1, seed, larg, a) {
+  const pts = [[x0, y0]];
+  for (let i = 1; i < 14; i++) { const u = i / 14; pts.push([x0 + (x1 - x0) * u + (rnd(seed, i, 1) - 0.5) * (y1 - y0) * 0.13, y0 + (y1 - y0) * u]); }
+  pts.push([x1, y1]);
+  const traco = (ps, w, cor) => { ctx.strokeStyle = cor; ctx.lineWidth = w; ctx.beginPath(); ps.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); };
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const ramo = [5, 8].map((k) => [pts[k], [pts[k][0] + (rnd(seed, k, 2) - 0.5) * (y1 - y0) * 0.35, pts[k][1] + (y1 - y0) * 0.16], [pts[k][0] + (rnd(seed, k, 2) - 0.5) * (y1 - y0) * 0.55, pts[k][1] + (y1 - y0) * 0.3]]);
+  for (const [w, al] of [[9, 0.1], [5, 0.2], [2.4, 0.5], [1, 1]]) { traco(pts, larg * w, rgba([190, 210, 255], a * al)); for (const r of ramo) traco(r, larg * w * 0.5, rgba([190, 210, 255], a * al * 0.7)); }
+}
+// instantes dos relâmpagos (um a cada ~1,7 s) com a piscada dupla
+function relampago(t, seed) {
+  const c = Math.floor(t / 1.7), t0 = c * 1.7 + 0.35 + 0.8 * rnd(seed, c, 41), d = t - t0;
+  if (d < 0 || d > 0.6) return { a: 0, c };
+  return { a: Math.max(Math.exp(-d * 14), d > 0.12 ? 0.75 * Math.exp(-(d - 0.12) * 9) : 0), c };
+}
+// brilho de 4 pontas finas (r = ponta, q = miolo)
+function brilhoPath(ctx, x, y, r, q, rot = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = rot + (i * Math.PI) / 4, rr = i % 2 ? q : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath();
+}
+const FOLHAS = [[201, 84, 28], [224, 142, 36], [166, 52, 24], [214, 176, 60], [140, 82, 34]];
+
+EFFECTS.push(
+  {
+    id: 'fog', name: 'Neblina', cat: 'atmos',
+    ops: [{ op: 'contrast', v: 0.9 }, { op: 'saturate', v: 0.85 }],
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      ctx.globalAlpha = borda(t, D);
+      ctx.fillStyle = `rgba(214,222,230,${0.16 * k})`; ctx.fillRect(0, 0, W, H);
+      nevoa(ctx, W, H, t, seed, { n: 16, y0: 0.1, y1: 1, r: 0.26, cor: [226, 232, 238], a: 0.34 * k, vel: 0.05 });
+    } },
+  },
+  {
+    id: 'lowMist', name: 'Névoa rasteira', cat: 'atmos',
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      ctx.globalAlpha = borda(t, D);
+      nevoa(ctx, W, H, t, seed, { n: 20, y0: 0.8, y1: 1.05, r: 0.2, cor: [232, 236, 242], a: 0.5 * k, vel: 0.07 });
+    } },
+  },
+  {
+    id: 'cloudShadow', name: 'Sombra das nuvens', cat: 'atmos',
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      ctx.globalAlpha = borda(t, D);
+      nevoa(ctx, W, H, t, seed, { n: 9, y0: 0, y1: 1, r: 0.3, cor: [8, 14, 30], a: 0.55 * k, vel: 0.12 });
+    } },
+  },
+  {
+    id: 'dustMotes', name: 'Poeira na luz', cat: 'atmos',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      const g = ctx.createLinearGradient(W * 0.1, 0, W * 0.75, H);
+      g.addColorStop(0, rgba([255, 226, 170], 0.34 * k)); g.addColorStop(0.5, rgba([255, 214, 150], 0.1 * k)); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let i = 0, n = Math.round(50 + 60 * k); i < n; i++) {
+        const z = rnd(seed, i, 1), x = frac(rnd(seed, i, 2) + 0.012 * t * (0.4 + z)) * W + Math.sin(t * 0.7 + i) * m * 0.03;
+        const y = frac(rnd(seed, i, 3) - 0.014 * t * (0.3 + z)) * H + Math.cos(t * 0.5 + i * 1.7) * m * 0.02;
+        mancha(ctx, x, y, m * (0.004 + 0.013 * z * z), [255, 236, 200], (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.8 + z) + i * 2.3), 2)) * (0.5 + 0.5 * k), 0.4);
+      }
+    } },
+  },
+  {
+    id: 'fireflies', name: 'Vaga-lumes', cat: 'atmos',
+    ops: [{ op: 'brightness', v: 0.8 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      for (let i = 0, n = Math.round(14 + 20 * k); i < n; i++) {
+        const x = W * rnd(seed, i, 1) + m * 0.11 * (Math.sin(t * (0.35 + 0.4 * rnd(seed, i, 2)) + i) + 0.5 * Math.sin(t * 0.9 + i * 2.7));
+        const y = H * (0.25 + 0.75 * rnd(seed, i, 3)) + m * 0.08 * Math.sin(t * (0.5 + 0.4 * rnd(seed, i, 4)) + i * 1.3);
+        const a = Math.pow(0.5 + 0.5 * Math.sin(t * (1.6 + rnd(seed, i, 5)) + i * 2), 2.2);
+        luzRadial(ctx, x, y, m * 0.045, [190, 235, 70], 0.5 * a);
+        mancha(ctx, x, y, m * 0.009, [250, 255, 190], a, 0.6);
+      }
+    } },
+  },
+  {
+    id: 'autumn', name: 'Folhas de outono', cat: 'atmos',
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      caindo(ctx, W, H, t, seed, Math.round(16 + 26 * k), { tam: 0.036, vel: 0.2, vento: 0.09, balanco: 0.05 }, (c, s, i) => {
+        const cor = FOLHAS[Math.floor(rnd(seed, i, 9) * FOLHAS.length)];
+        c.fillStyle = rgba(cor, 0.96);
+        c.beginPath(); c.moveTo(-s, 0); c.bezierCurveTo(-s * 0.4, -s * 0.75, s * 0.5, -s * 0.6, s, 0); c.bezierCurveTo(s * 0.5, s * 0.6, -s * 0.4, s * 0.75, -s, 0); c.fill();
+        c.strokeStyle = rgba(cor.map((v) => v * 0.62), 0.9); c.lineWidth = Math.max(0.6, s * 0.07);
+        c.beginPath(); c.moveTo(-s * 1.35, 0); c.lineTo(s * 0.85, 0);
+        for (const u of [-0.4, 0, 0.4]) { c.moveTo(u * s, 0); c.lineTo(u * s + s * 0.28, -s * 0.34); c.moveTo(u * s, 0); c.lineTo(u * s + s * 0.28, s * 0.34); }
+        c.stroke();
+      });
+    } },
+  },
+  {
+    id: 'petals', name: 'Pétalas', cat: 'atmos',
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      caindo(ctx, W, H, t, seed, Math.round(20 + 34 * k), { tam: 0.021, vel: 0.15, vento: 0.12, balanco: 0.04 }, (c, s, i) => {
+        const g = c.createLinearGradient(-s, 0, s, 0);
+        g.addColorStop(0, 'rgba(255,240,246,0.95)'); g.addColorStop(1, i % 3 ? 'rgba(248,170,196,0.95)' : 'rgba(240,128,166,0.95)');
+        c.fillStyle = g;
+        c.beginPath(); c.moveTo(-s, 0); c.bezierCurveTo(-s * 0.5, -s * 0.9, s * 0.8, -s * 0.8, s * 0.95, -s * 0.12); c.lineTo(s * 0.75, 0); c.lineTo(s * 0.95, s * 0.12); c.bezierCurveTo(s * 0.8, s * 0.8, -s * 0.5, s * 0.9, -s, 0); c.fill();
+      });
+    } },
+  },
+  {
+    id: 'feathers', name: 'Penas', cat: 'atmos',
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      caindo(ctx, W, H, t, seed, Math.round(7 + 12 * k), { tam: 0.05, vel: 0.085, vento: 0.03, balanco: 0.09 }, (c, s) => {
+        c.fillStyle = 'rgba(252,252,255,0.9)';
+        c.beginPath(); c.moveTo(-s, 0); c.quadraticCurveTo(-s * 0.2, -s * 0.42, s, -s * 0.06); c.quadraticCurveTo(-s * 0.1, s * 0.36, -s, 0); c.fill();
+        c.strokeStyle = 'rgba(176,182,198,0.8)'; c.lineWidth = Math.max(0.5, s * 0.025);
+        c.beginPath(); c.moveTo(-s * 1.25, s * 0.03); c.lineTo(s * 0.95, -s * 0.05);
+        for (let q = -5; q < 7; q++) { const u = q * s * 0.13; c.moveTo(u, 0); c.lineTo(u + s * 0.17, -s * 0.2 * (1 - Math.abs(q) / 9)); c.moveTo(u, 0); c.lineTo(u + s * 0.17, s * 0.18 * (1 - Math.abs(q) / 9)); }
+        c.stroke();
+      });
+    } },
+  },
+  {
+    id: 'storm', name: 'Tempestade', cat: 'atmos', thumbT: 0.62,
+    ops: [{ op: 'brightness', v: 0.68 }, { op: 'saturate', v: 0.75 }, { op: 'contrast', v: 1.1 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H), rl = relampago(t, seed);
+      if (rl.a > 0.01) {
+        ctx.fillStyle = rgba([170, 190, 235], 0.5 * rl.a * k); ctx.fillRect(0, 0, W, H);
+        const x = W * (0.15 + 0.7 * rnd(seed, rl.c, 42));
+        raio(ctx, x, -H * 0.02, x + W * (rnd(seed, rl.c, 43) - 0.5) * 0.3, H * 0.68, seed + rl.c * 7, m * 0.004, rl.a);
+      }
+      ctx.lineCap = 'round';
+      for (let i = 0, n = Math.round(90 + 150 * k); i < n; i++) {
+        const z = 0.45 + 0.55 * rnd(seed, i, 1), L = m * 0.1 * z, span = H + L * 2;
+        const y = frac(rnd(seed, i, 2) + (t * 1.9 * m * z) / span) * span - L;
+        const x = frac(rnd(seed, i, 3) - (t * 0.45 * m * z) / (W * 1.2)) * W * 1.2 - W * 0.1;
+        ctx.strokeStyle = rgba([185, 205, 230], 0.42 * z); ctx.lineWidth = Math.max(0.7, m * 0.0022 * z);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - L * 0.24, y + L); ctx.stroke();
+      }
+    } },
+  },
+  {
+    id: 'blizzard', name: 'Nevasca', cat: 'atmos',
+    ops: [{ op: 'saturate', v: 0.7 }, { op: 'brightness', v: 1.04 }],
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      nevoa(ctx, W, H, t, seed, { n: 9, y0: 0, y1: 1, r: 0.24, cor: [238, 243, 250], a: 0.3 * k, vel: 0.9 });
+      ctx.lineCap = 'round';
+      for (let i = 0, n = Math.round(150 + 220 * k); i < n; i++) {
+        const z = 0.3 + 0.9 * Math.pow(rnd(seed, i, 1), 2), v = m * (0.9 + 0.5 * z);
+        const x = frac(rnd(seed, i, 2) + (t * v) / (W * 1.2)) * W * 1.2 - W * 0.1, y = frac(rnd(seed, i, 3) + (t * v * 0.42) / (H * 1.1)) * H * 1.1 - H * 0.05 + Math.sin(t * 3 + i) * m * 0.012;
+        ctx.strokeStyle = rgba([255, 255, 255], 0.55 + 0.4 * z); ctx.lineWidth = m * 0.0085 * z;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + m * 0.02 * z, y + m * 0.009 * z); ctx.stroke();
+      }
+    } },
+  },
+  {
+    id: 'sandstorm', name: 'Tempestade de areia', cat: 'atmos',
+    ops: [{ op: 'sepia', v: 0.35 }, { op: 'contrast', v: 0.92 }],
+    layer: { blend: 'normal', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      ctx.fillStyle = rgba([196, 146, 84], 0.2 * k); ctx.fillRect(0, 0, W, H);
+      nevoa(ctx, W, H, t, seed, { n: 16, y0: 0, y1: 1.05, r: 0.24, cor: [206, 158, 96], a: 0.42 * k, vel: 0.65 });
+      ctx.lineCap = 'round';
+      for (let i = 0, n = Math.round(90 + 120 * k); i < n; i++) {
+        const z = rnd(seed, i, 1), x = frac(rnd(seed, i, 2) + (t * m * (1.2 + z)) / (W * 1.2)) * W * 1.2 - W * 0.1, y = H * rnd(seed, i, 3) + Math.sin(t * 4 + i) * m * 0.015;
+        ctx.strokeStyle = rgba([232, 196, 140], 0.25 + 0.5 * z); ctx.lineWidth = m * (0.001 + 0.0022 * z);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + m * (0.015 + 0.03 * z), y + m * 0.003); ctx.stroke();
+      }
+    } },
+  },
+  {
+    id: 'aurora', name: 'Aurora boreal', cat: 'atmos',
+    ops: [{ op: 'brightness', v: 0.86 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      ctx.globalAlpha = borda(t, D, 0.6);
+      ctx.globalCompositeOperation = 'lighter';
+      const n = 150, cores = [[40, 255, 150], [60, 190, 255], [175, 90, 255]];
+      cores.forEach((cor, f) => {
+        for (let i = 0; i <= n; i++) {
+          const u = i / n;
+          const y = H * (0.3 + 0.07 * f + 0.09 * Math.sin(u * 5 + t * 0.35 + f * 2) + 0.05 * Math.sin(u * 11 - t * 0.5 + f + seed % 7));
+          const h = H * (0.26 + 0.12 * Math.sin(u * 8 + t * 0.6 + f * 1.4));
+          const a = k * 0.08 * (0.55 + 0.45 * Math.sin(u * 23 + t * 1.1 + f * 3)) * (0.6 + 0.4 * Math.sin(u * 4 - t * 0.3 + f));
+          const g = ctx.createLinearGradient(0, y - h, 0, y + H * 0.05);
+          g.addColorStop(0, rgba(cor, 0)); g.addColorStop(0.75, rgba(cor, a)); g.addColorStop(1, rgba(cor, 0));
+          ctx.fillStyle = g; ctx.fillRect(u * W - (W / n) * 3, y - h, (W / n) * 6, h + H * 0.05);
+        }
+      });
+    } },
+  },
+  {
+    id: 'starryNight', name: 'Noite estrelada', cat: 'atmos',
+    ops: [{ op: 'brightness', v: 0.72 }, { op: 'saturate', v: 0.85 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      for (let i = 0, n = Math.round(90 + 130 * k); i < n; i++) {
+        const v = Math.pow(rnd(seed, i, 1), 1.5), y = H * 0.75 * v, z = rnd(seed, i, 2);
+        const a = (1 - 0.75 * v) * (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * (1 + 2 * rnd(seed, i, 3)) + i * 2.2), 2));
+        mancha(ctx, W * rnd(seed, i, 4), y, m * (0.004 + 0.009 * z * z), z > 0.7 ? [255, 236, 205] : [205, 222, 255], a, 0.45);
+      }
+    } },
+  },
+  {
+    id: 'meteors', name: 'Estrelas cadentes', cat: 'atmos', thumbT: 0.6,
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.lineCap = 'round';
+      for (let i = 0, n = Math.round(4 + 5 * k); i < n; i++) {
+        const per = 1.6 + 1.6 * rnd(seed, i, 1), f = t / per + rnd(seed, i, 2), c = Math.floor(f), ph = frac(f) / 0.42;
+        if (ph >= 1) continue;
+        const x0 = W * (0.25 + 0.95 * rnd(seed, i + c * 13, 3)), y0 = H * (0.45 * rnd(seed, i + c * 13, 4) - 0.05), L = m * (0.5 + 0.4 * rnd(seed, i, 5));
+        const x = x0 - L * ph * 1.1, y = y0 + L * ph * 0.62, a = Math.sin(Math.PI * ph), cauda = L * 0.38;
+        const g = ctx.createLinearGradient(x, y, x + cauda, y - cauda * 0.56);
+        g.addColorStop(0, rgba([255, 255, 255], a)); g.addColorStop(0.3, rgba([170, 205, 255], 0.55 * a)); g.addColorStop(1, 'rgba(120,160,255,0)');
+        ctx.strokeStyle = g; ctx.lineWidth = m * 0.0055;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + cauda, y - cauda * 0.56); ctx.stroke();
+        luzRadial(ctx, x, y, m * 0.035, [190, 215, 255], a);
+      }
+    } },
+  },
+  {
+    id: 'embers', name: 'Brasas no ar', cat: 'atmos',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      const g = ctx.createLinearGradient(0, H, 0, H * 0.55);
+      g.addColorStop(0, rgba([255, 96, 20], 0.36 * k)); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let i = 0, n = Math.round(45 + 70 * k); i < n; i++) {
+        const z = 0.4 + 0.8 * rnd(seed, i, 1), ph = frac(rnd(seed, i, 2) + t * 0.16 * z);
+        const x = W * rnd(seed, i, 3) + m * 0.09 * Math.sin(t * (0.8 + z) + i * 1.7) * ph + m * 0.1 * ph, y = H * (1.05 - 1.2 * ph);
+        const a = (1 - ph) * (0.55 + 0.45 * Math.sin(t * 9 + i * 2.9));
+        luzRadial(ctx, x, y, m * 0.022 * z, [255, 90, 16], 0.55 * a);
+        mancha(ctx, x, y, m * 0.0055 * z, [255, 214, 130], a, 0.6);
+      }
+    } },
+  },
+  {
+    id: 'goldDust', name: 'Chuva de ouro', cat: 'atmos',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H);
+      ctx.globalAlpha = borda(t, D);
+      for (let i = 0, n = Math.round(110 + 170 * k); i < n; i++) {
+        const z = rnd(seed, i, 1), y = frac(rnd(seed, i, 2) + t * (0.05 + 0.1 * z)) * H, x = W * rnd(seed, i, 3) + Math.sin(t * 0.8 + i) * m * 0.02;
+        const b = Math.pow(0.5 + 0.5 * Math.sin(t * (4 + 4 * rnd(seed, i, 4)) + i * 2.1), 3);
+        mancha(ctx, x, y, m * (0.003 + 0.0065 * z), [255, 206, 104], 0.3 + 0.7 * b, 0.5);
+        if (z > 0.86 && b > 0.5) { ctx.fillStyle = rgba([255, 240, 190], b * 0.9); brilhoPath(ctx, x, y, m * 0.017 * b, m * 0.0022); ctx.fill(); }
+      }
+    } },
+  },
+
+  // ---- Mais luz ----
+  {
+    id: 'prism', name: 'Prisma', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.max(W, H);
+      ctx.globalAlpha = borda(t, D);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let f = 0; f < 2; f++) {
+        const c = W * (0.3 + 0.45 * f + 0.14 * Math.sin(t * 0.5 + f * 2 + seed % 5));
+        ctx.save(); ctx.translate(c, H / 2); ctx.rotate(0.42 + 0.06 * Math.sin(t * 0.4 + f));
+        [[255, 40, 40], [255, 170, 20], [90, 255, 80], [30, 180, 255], [130, 60, 255]].forEach((cor, i) => {
+          const w = m * 0.075, x = (i - 2) * w * 0.55, g = ctx.createLinearGradient(x - w, 0, x + w, 0);
+          g.addColorStop(0, rgba(cor, 0)); g.addColorStop(0.5, rgba(cor, 0.34 * k * (f ? 0.7 : 1))); g.addColorStop(1, rgba(cor, 0));
+          ctx.fillStyle = g; ctx.fillRect(x - w, -m, w * 2, m * 2);
+        });
+        ctx.restore();
+      }
+    } },
+  },
+  {
+    id: 'anamorphic', name: 'Flare de cinema', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      const m = Math.min(W, H), x = W * (0.2 + 0.6 * sm01(t / D)), y = H * 0.4, a = borda(t, D) * k * (0.9 + 0.1 * Math.sin(t * 7));
+      for (const [ry, rx, cor, al] of [[0.05, 1.1, [40, 110, 255], 0.5], [0.014, 0.9, [130, 190, 255], 0.9], [0.005, 0.6, [240, 248, 255], 1]]) {
+        ctx.save(); ctx.translate(x, y); ctx.scale(rx * W / (ry * m), 1); mancha(ctx, 0, 0, ry * m, cor, al * a, 0.3); ctx.restore();
+      }
+      luzRadial(ctx, x, y, m * 0.2, [150, 195, 255], 0.75 * a);
+      mancha(ctx, x, y, m * 0.045, [255, 255, 255], a, 0.6);
+      for (const [q, r, cor] of [[0.5, 0.05, [80, 160, 255]], [1.35, 0.08, [90, 120, 255]], [1.75, 0.035, [120, 230, 255]]]) mancha(ctx, x + (W / 2 - x) * 2 * q, y + (H / 2 - y) * 2 * q, m * r, cor, 0.24 * a, 0.95);
+    } },
+  },
+  {
+    id: 'lightTrails', name: 'Rastros de luz', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H), cores = [[255, 70, 60], [255, 190, 80], [70, 170, 255], [255, 90, 210]];
+      ctx.lineCap = 'round'; ctx.globalAlpha = borda(t, D, 0.2);
+      const pos = (i, s) => { const u = s * (0.35 + 0.25 * rnd(seed, i, 1)) + rnd(seed, i, 2) * 3; return [W * (0.5 + 0.62 * Math.sin(u * 2.1 + i)), H * (0.5 + 0.55 * Math.sin(u * 1.6 + i * 1.7))]; };
+      for (let i = 0, n = Math.round(4 + 5 * k); i < n; i++) {
+        const cor = cores[i % 4], Q = 26;
+        for (const [w, al] of [[0.022, 0.12], [0.009, 0.35], [0.003, 1]]) for (let q = 0; q < Q; q++) {
+          const a = pos(i, t - q * 0.03), b = pos(i, t - (q + 1) * 0.03);
+          ctx.strokeStyle = rgba(w < 0.004 ? cor.map((v) => 160 + v * 0.37) : cor, al * (1 - q / Q)); ctx.lineWidth = m * w * (1 - 0.6 * q / Q);
+          ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+        }
+      }
+    } },
+  },
+  {
+    id: 'neonScan', name: 'Varredura neon', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      const u = frac(t / 1.6), p = u < 0.5 ? sm01(u * 2) : sm01(2 - u * 2), y = H * (-0.05 + 1.1 * p);
+      for (const [h, cor, a] of [[0.16, [130, 40, 255], 0.42], [0.05, [20, 225, 255], 0.6], [0.006, [235, 255, 255], 1]]) {
+        const g = ctx.createLinearGradient(0, y - H * h, 0, y + H * h);
+        g.addColorStop(0, rgba(cor, 0)); g.addColorStop(0.5, rgba(cor, a * k)); g.addColorStop(1, rgba(cor, 0));
+        ctx.fillStyle = g; ctx.fillRect(0, y - H * h, W, H * h * 2);
+      }
+    } },
+  },
+  {
+    id: 'filmBurn', name: 'Queima de filme', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.max(W, H);
+      for (let i = 0; i < 9; i++) {
+        const lado = rnd(seed, i, 1) < 0.5 ? 0 : 1, a = Math.pow(Math.max(0, Math.sin(t * (0.9 + 0.8 * rnd(seed, i, 2)) + i * 1.9)), 1.6);
+        const x = W * (lado ? 1.04 - 0.2 * a : -0.04 + 0.2 * a) + Math.sin(t + i) * W * 0.05, y = H * (rnd(seed, i, 3) + 0.12 * Math.sin(t * 0.8 + i));
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, 1.7);
+        mancha(ctx, 0, 0, m * (0.16 + 0.12 * a), [255, 74, 12], 0.75 * a * k, 0.5); mancha(ctx, 0, 0, m * 0.1, [255, 206, 90], 0.8 * a * k, 0.45);
+        ctx.restore();
+      }
+    } },
+  },
+  {
+    id: 'stageLights', name: 'Luzes de palco', cat: 'lighting',
+    ops: [{ op: 'brightness', v: 0.78 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      const m = Math.max(W, H), cores = [[255, 60, 130], [70, 130, 255], [255, 190, 70], [150, 70, 255], [40, 230, 200]];
+      ctx.globalAlpha = borda(t, D); ctx.globalCompositeOperation = 'lighter';
+      cores.forEach((cor, i) => {
+        const x = W * (0.1 + 0.2 * i), ang = 0.5 * Math.sin(t * (0.9 + 0.17 * i) + i * 1.7), L = m * 1.15, w = 0.11;
+        const g = ctx.createRadialGradient(x, -H * 0.03, 0, x, -H * 0.03, L);
+        g.addColorStop(0, rgba(cor, 0.85 * k)); g.addColorStop(0.45, rgba(cor, 0.32 * k)); g.addColorStop(1, rgba(cor, 0));
+        ctx.fillStyle = g;
+        for (let q = 1; q > 0.05; q -= 0.08) { ctx.globalAlpha = borda(t, D) * 0.13; ctx.beginPath(); ctx.moveTo(x, -H * 0.03); ctx.lineTo(x + Math.sin(ang - w * q) * L, Math.cos(ang - w * q) * L); ctx.lineTo(x + Math.sin(ang + w * q) * L, Math.cos(ang + w * q) * L); ctx.closePath(); ctx.fill(); }
+      });
+    } },
+  },
+  {
+    id: 'laser', name: 'Lasers', cat: 'lighting',
+    ops: [{ op: 'brightness', v: 0.8 }],
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      const m = Math.min(W, H), L = Math.hypot(W, H) * 1.1;
+      ctx.lineCap = 'round'; ctx.globalAlpha = borda(t, D, 0.2);
+      [[0, [40, 255, 110]], [1, [255, 50, 90]]].forEach(([lado, cor]) => {
+        for (let i = 0; i < 7; i++) {
+          const x = lado ? W : 0, y = H * 1.02, base = lado ? -Math.PI * 0.72 : -Math.PI * 0.28;
+          const ang = base + (i - 3) * 0.1 * (1 + 0.7 * Math.sin(t * 1.7 + lado)) + 0.22 * Math.sin(t * 1.1 + lado * 2);
+          for (const [w, a] of [[0.014, 0.14], [0.005, 0.45], [0.0016, 1]]) { ctx.strokeStyle = rgba(w < 0.002 ? cor.map((v) => 130 + v * 0.49) : cor, a * k); ctx.lineWidth = Math.max(0.6, m * w); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); ctx.stroke(); }
+        }
+      });
+    } },
+  },
+  {
+    id: 'siren', name: 'Sirene', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      const m = Math.max(W, H), f = frac(t * 1.5), a = (c) => Math.pow(Math.max(0, Math.cos(TAU * (f - c))), 1.5);
+      luzRadial(ctx, 0, H * 0.35, m * 0.95, [255, 20, 30], 0.9 * k * a(0));
+      luzRadial(ctx, W, H * 0.35, m * 0.95, [25, 70, 255], 0.95 * k * a(0.5));
+    } },
+  },
+  {
+    id: 'paparazzi', name: 'Flashes de foto', cat: 'lighting', thumbT: 0.45,
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H), n = Math.max(1, Math.round(D * (3 + 5 * k)));
+      for (let i = 0; i < n; i++) {
+        const t0 = D * ((i + 0.6 * rnd(seed, i, 1)) / n), d = t - t0;
+        if (d < 0 || d > 0.3) continue;
+        const a = Math.exp(-d * 13), x = W * rnd(seed, i, 2), y = H * (0.15 + 0.7 * rnd(seed, i, 3)), r = m * (0.3 + 0.3 * rnd(seed, i, 4));
+        ctx.fillStyle = rgba([235, 242, 255], 0.2 * a * k); ctx.fillRect(0, 0, W, H);
+        luzRadial(ctx, x, y, r, [215, 230, 255], 0.9 * a);
+        ctx.fillStyle = rgba([255, 255, 255], a); brilhoPath(ctx, x, y, r * 0.75, r * 0.035, rnd(seed, i, 5)); ctx.fill();
+      }
+    } },
+  },
+  {
+    id: 'caustics', name: "Reflexos d'água", cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k) {
+      // luz no fundo da piscina: onde várias ondas se encontram, o brilho concentra (conta num quadro pequeno)
+      const s = 200 / Math.max(W, H), w = Math.max(2, Math.round(W * s)), h = Math.max(2, Math.round(H * s)), m = Math.min(w, h);
+      const r = rascunho(w, h, 5), im = r.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const px = (x / m) * 9, py = (y / m) * 9, q = t * 1.1;
+        const u = px + 1.3 * Math.sin(py * 0.8 + q) + 0.5 * Math.sin(py * 2.1 - q * 1.3), g = py + 1.3 * Math.sin(px * 0.9 - q * 0.8) + 0.5 * Math.sin(px * 1.9 + q * 1.1);
+        // cristas finas: brilham onde as ondas se anulam
+        const n1 = (Math.sin(u) + Math.sin(g * 1.1) + Math.sin((u + g) * 0.7 + q)) / 3, n2 = (Math.sin(u * 1.6 + 2) + Math.sin(g * 1.5 - q) + Math.sin((u - g) * 1.1)) / 3;
+        const v = Math.min(1, 0.85 * Math.pow(1 - Math.abs(n1), 9) + 0.5 * Math.pow(1 - Math.abs(n2), 11)) * k, o = (y * w + x) * 4;
+        im.data[o] = 120 * v; im.data[o + 1] = 215 * v; im.data[o + 2] = 235 * v; im.data[o + 3] = 255;
+      }
+      r.putImageData(im, 0, 0);
+      ctx.globalAlpha = borda(t, D) * 0.8;
+      ctx.drawImage(r.canvas, 0, 0, W, H);
+    } },
+  },
+  {
+    id: 'bokehColor', name: 'Bokeh colorido', cat: 'lighting',
+    layer: { blend: 'screen', draw(ctx, W, H, t, D, k, seed) {
+      const m = Math.min(W, H), cores = [[255, 90, 140], [255, 180, 70], [90, 190, 255], [170, 110, 255], [90, 240, 190]];
+      ctx.globalAlpha = borda(t, D);
+      for (let i = 0, n = Math.round(16 + 18 * k); i < n; i++) {
+        const z = rnd(seed, i, 1), r = m * (0.03 + 0.09 * z), x = W * rnd(seed, i, 2) + Math.sin(t * 0.4 + i) * m * 0.05, y = frac(rnd(seed, i, 3) - t * 0.02 * (1 + z)) * (H + 2 * r) - r;
+        const a = (0.2 + 0.4 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.7 + z) + i * 2), 2)) * (1.1 - 0.5 * z), cor = cores[i % 5];
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rgba(cor, a * 0.6)); g.addColorStop(0.82, rgba(cor, a * 0.8)); g.addColorStop(0.92, rgba(cor.map((v) => 90 + v * 0.65), a * 1.2)); g.addColorStop(1, rgba(cor, 0));
+        ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    } },
+  },
+);
+setLayerRes({ fog: 0.25, lowMist: 0.25, cloudShadow: 0.25, aurora: 0.35, prism: 0.25, filmBurn: 0.25, stageLights: 0.4, siren: 0.2, anamorphic: 0.5, bokehColor: 0.4, neonScan: 0.5, caustics: 0.5, fireflies: 0.6 });

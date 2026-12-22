@@ -7,6 +7,7 @@ import { clipOps, effectClipOps, ffFilters } from './ops.js';
 import { animScaleExpr, animOffsetExprs, animFades, animRotExpr } from './anim.js';
 import { effectDef, isSegmentEffect, seedOf } from './effects.js';
 import { isCamTransition, camClipChain, camMixExpr } from './camtrans.js';
+import { isMaskTransition, maskTransChain } from './masktrans.js';
 import { chromaFilters } from './chroma.js';
 import { clipVisivel } from './visivel.js';
 import { sombraDe, sombraPx } from './sombra.js';
@@ -427,6 +428,40 @@ export function buildExport({ project: src, mediaMap, out, textAssets = {}, fxAs
       if (camL) F.push(...camClipChain({ inL: lab, outL: camL, inc: inT, out: outT, dur, FPS, H, L }));
       parts.push({ lab: camL || lab, dur, tdq, tid: c.transition?.id });
     });
+
+    // Transições por máscara/luz/distorção: o fim de A e o começo de B viram um pedaço próprio (só ele é processado),
+    // emendado entre o resto de A e o resto de B — no lugar de um xfade
+    if (parts.some((p) => p.tdq > 0 && isMaskTransition(p.tid))) {
+      const novas = [];
+      let cabeca = null; // começo do clipe atual, esperando a mistura com o fim do anterior
+      parts.forEach((p, i) => {
+        const TFp = Math.round(p.dur * FPS);
+        const ant = parts[i - 1];
+        const nIn = i > 0 && ant.tdq > 0 && isMaskTransition(ant.tid) ? Math.round(ant.tdq * FPS) : 0;
+        const nOut = i < parts.length - 1 && p.tdq > 0 && isMaskTransition(p.tid) ? Math.round(p.tdq * FPS) : 0;
+        if (!nIn && !nOut) { novas.push(p); return; }
+        const meio = TFp - nIn - nOut;
+        const cortes = [[nIn > 0, 0, nIn], [meio > 0, nIn, nIn + meio], [nOut > 0, TFp - nOut, TFp]];
+        const labs = cortes.map(([tem]) => (tem ? L('ms') : null));
+        const usados = labs.filter(Boolean);
+        if (usados.length > 1) F.push(`[${p.lab}]split=${usados.length}${usados.map((l) => `[${l}]`).join('')}`);
+        else F.push(`[${p.lab}]null[${usados[0]}]`);
+        const saidas = cortes.map(([tem, a, b], j) => {
+          if (!tem) return null;
+          const o = L('mp');
+          F.push(`[${labs[j]}]trim=start_frame=${a}:end_frame=${b},setpts=PTS-STARTPTS,settb=1/${FPS}[${o}]`);
+          return o;
+        });
+        if (nIn) {
+          const o = L('v');
+          F.push(...maskTransChain({ id: ant.tid, aL: cabeca, bL: saidas[0], outL: o, W, H, FPS, N: nIn, L }));
+          novas.push({ lab: o, dur: nIn / FPS, tdq: 0, tid: null });
+        }
+        if (saidas[1]) novas.push({ lab: saidas[1], dur: meio / FPS, tdq: nOut ? 0 : p.tdq, tid: nOut ? null : p.tid });
+        cabeca = saidas[2];
+      });
+      parts.splice(0, parts.length, ...novas);
+    }
 
     let acc = null, accDur = 0, prevTd = 0, prevId = 'fade';
     let group = [], groupDur = 0;

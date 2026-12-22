@@ -3,7 +3,7 @@
 // do FFmpeg e a mesma string é avaliada aqui para desenhar a prévia.
 //
 // Suporta: números, variáveis, + - * / ^, parênteses, e as funções
-// sin cos tan abs exp sqrt pow min max clip if lt gt lte gte eq mod floor ceil, e PI.
+// sin cos tan abs exp sqrt pow min max clip if lt gt lte gte eq mod floor ceil hypot atan2, e PI.
 
 const FUNCS = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan, abs: Math.abs, exp: Math.exp, sqrt: Math.sqrt,
@@ -12,6 +12,7 @@ const FUNCS = {
   if: (c, a, b = 0) => (c ? a : b),
   lt: (a, b) => (a < b ? 1 : 0), gt: (a, b) => (a > b ? 1 : 0),
   lte: (a, b) => (a <= b ? 1 : 0), gte: (a, b) => (a >= b ? 1 : 0), eq: (a, b) => (a === b ? 1 : 0),
+  hypot: Math.hypot, atan2: Math.atan2,
   mod: (a, b) => a - b * Math.floor(a / b),
 };
 const CONSTS = { PI: Math.PI, E: Math.E };

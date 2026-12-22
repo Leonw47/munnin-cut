@@ -5,9 +5,11 @@ import { mainTrack, findClip } from '../shared/timeline.js';
 import { drawTransitionThumb } from '../engine/transitions.js';
 import { makeCanvas } from '../engine/util.js';
 import { startDrag, endDrag } from '../dnd.js';
+import { Compositor } from '../engine/compositor.js';
 
 const W = 96, H = 96;
 const tmp = { canvas: null, ctx: null };
+let comp = null; // as de distorção/glitch usam o motor dos efeitos: a miniatura é desenhada nele e copiada
 
 function Thumb({ id }) {
   const ref = useRef(null);
@@ -18,7 +20,10 @@ function Thumb({ id }) {
     let raf = 0, t0 = performance.now();
     const draw = () => {
       const p = hover.current ? ((performance.now() - t0) / 1400) % 1.25 : 0.5;
-      drawTransitionThumb(ctx, id, Math.min(1, p), W, H, tmp);
+      if (!comp) comp = new Compositor(makeCanvas(W, H));
+      comp.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      drawTransitionThumb(comp.ctx, id, Math.min(1, p), W, H, tmp, { D: 0.8, env: (...a) => comp.fxEnv(W, H, ...a) });
+      ctx.drawImage(comp.canvas, 0, 0);
       if (hover.current) raf = requestAnimationFrame(draw);
     };
     draw();

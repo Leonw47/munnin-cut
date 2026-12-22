@@ -1,6 +1,7 @@
 // Transições na prévia — reproduzem (de perto) o xfade do FFmpeg usado na exportação.
 import { clamp, smoothstep, makeCanvas } from './util.js';
 import { isCamTransition, drawCamTransition } from '../shared/camtrans.js';
+import { isMaskTransition, drawMaskTransition } from '../shared/masktrans.js';
 
 function masked(ctx, src, tmp, W, H, paintMask) {
   // desenha src através de uma máscara (alfa) pintada por paintMask(ctx)
@@ -26,9 +27,10 @@ function smoothStops(g, from, to, invert = false) {
   }
 }
 
-export function drawTransition(ctx, id, A, B, p, W, H, tmp, pixelate, tmpFn) {
+export function drawTransition(ctx, id, A, B, p, W, H, tmp, pixelate, tmpFn, fx = null) {
   p = clamp(p);
   if (isCamTransition(id) && tmpFn) { drawCamTransition(ctx, id, A, B, p, W, H, tmpFn); return; }
+  if (isMaskTransition(id) && tmpFn) { drawMaskTransition(ctx, id, A, B, p, W, H, tmpFn, fx); return; }
   ctx.save();
   switch (id) {
     case 'fadeblack':
@@ -50,6 +52,12 @@ export function drawTransition(ctx, id, A, B, p, W, H, tmp, pixelate, tmpFn) {
     case 'slidedown': ctx.drawImage(A, 0, p * H); ctx.drawImage(B, 0, -(1 - p) * H); break;
     case 'coverleft': ctx.drawImage(A, 0, 0); ctx.drawImage(B, (1 - p) * W, 0); break;
     case 'coverright': ctx.drawImage(A, 0, 0); ctx.drawImage(B, -(1 - p) * W, 0); break;
+    case 'coverup': ctx.drawImage(A, 0, 0); ctx.drawImage(B, 0, (1 - p) * H); break;
+    case 'coverdown': ctx.drawImage(A, 0, 0); ctx.drawImage(B, 0, -(1 - p) * H); break;
+    case 'revealleft': ctx.drawImage(B, 0, 0); ctx.drawImage(A, -p * W, 0); break;
+    case 'revealright': ctx.drawImage(B, 0, 0); ctx.drawImage(A, p * W, 0); break;
+    case 'squeezeh': ctx.drawImage(B, 0, 0); if (p < 1) ctx.drawImage(A, 0, (H * p) / 2, W, H * (1 - p)); break;
+    case 'squeezev': ctx.drawImage(B, 0, 0); if (p < 1) ctx.drawImage(A, (W * p) / 2, 0, W * (1 - p), H); break;
     case 'smoothleft':
     case 'smoothright': {
       ctx.drawImage(A, 0, 0);
@@ -142,7 +150,7 @@ export function drawTransition(ctx, id, A, B, p, W, H, tmp, pixelate, tmpFn) {
 }
 
 // Pequena animação para o cartão da transição na biblioteca (A = azul, B = laranja).
-export function drawTransitionThumb(ctx, id, p, W, H, tmp) {
+export function drawTransitionThumb(ctx, id, p, W, H, tmp, fx = null) {
   const mk = (color, label) => {
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -169,5 +177,5 @@ export function drawTransitionThumb(ctx, id, p, W, H, tmp) {
     s.width = Math.max(1, Math.ceil(w / b)); s.height = Math.max(1, Math.ceil(h / b));
     s.getContext('2d').drawImage(c.canvas, 0, 0, s.width, s.height);
     c.imageSmoothingEnabled = false; c.drawImage(s, 0, 0, w, h); c.imageSmoothingEnabled = true;
-  }, tmpFn);
+  }, tmpFn, fx);
 }

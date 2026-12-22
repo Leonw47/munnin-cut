@@ -585,7 +585,7 @@ export class Compositor {
         const ta = this.tmp(0, W, H), tb = this.tmp(1, W, H);
         this.drawMainClip(ta.ctx, env, A, t - A.start, W, H);
         this.drawMainClip(tb.ctx, env, B, t - B.start, W, H);
-        drawTransition(ctx, A.transition?.id || 'fade', ta.canvas, tb.canvas, p, W, H, this.tmp(2, W, H), (c, w, h, b) => this.pixelate(c, w, h, b), (i) => this.tmp(i, W, H));
+        drawTransition(ctx, A.transition?.id || 'fade', ta.canvas, tb.canvas, p, W, H, this.tmp(2, W, H), (c, w, h, b) => this.pixelate(c, w, h, b), (i) => this.tmp(i, W, H), { D: d, env: (...a) => this.fxEnv(W, H, ...a) });
       }
     } else { ctx.fillStyle = bgc; ctx.fillRect(0, 0, W, H); }
 
