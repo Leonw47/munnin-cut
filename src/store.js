@@ -4,6 +4,8 @@ import { RATIOS, sizeFromMedia, DEFAULT_TEXT, TEXT_PRESETS, MEDIA_EXTS } from '.
 import { layoutProject, mainTrack, findClip, projectDuration, uid, MIN_CLIP, maxDurationFor, nextAdjacent, OVERLAY_TRANSITIONS } from './shared/timeline.js';
 import { mediaUrl, OK_AUDIO, makeCanvas } from './engine/util.js';
 import { effectDef } from './shared/effects.js';
+import { encaixaVaga, vagasDe } from './shared/vaga.js';
+import { newTrack, createProject, newMediaClip, newTextClip, newShapeClip, newEffectClip } from './shared/fabrica.js';
 import { SHAPES, DEFAULT_SHAPE } from './engine/shapes.js';
 import { sliceKf, kfPropsFor, hasKfAt, removeKfAt, upsertKf, propAt, kfTimes } from './shared/keyframes.js';
 import { sfxFileName } from './shared/sfx.js';
@@ -18,77 +20,7 @@ const api = window.api;
 export const libView = { order: [] };
 
 // ---------- Fábricas ----------
-export function newTrack(kind, main = false) {
-  return { id: uid('t'), kind, main, clips: [], muted: false, hidden: false, locked: false };
-}
-
-export function createProject(ratioId = '16:9') {
-  const r = RATIOS.find((x) => x.id === ratioId) || RATIOS[1];
-  const size = r.id === 'original' ? { w: 1920, h: 1080 } : { w: r.w, h: r.h };
-  const now = new Date();
-  return {
-    version: 1,
-    id: uid('p'),
-    name: `Projeto ${now.toLocaleDateString('pt-BR')} ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
-    createdAt: now.getTime(),
-    updatedAt: now.getTime(),
-    ratio: r.id,
-    width: size.w,
-    height: size.h,
-    fps: 30,
-    background: { type: 'color', color: '#000000', blur: 0.03 },
-    media: [],
-    tracks: [newTrack('video', true)],
-  };
-}
-
-const baseVisual = () => ({
-  transform: { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, flipH: false, flipV: false },
-  opacity: 1,
-  animIn: { id: 'none', duration: 0.5 },
-  animOut: { id: 'none', duration: 0.5 },
-});
-
-export function newMediaClip(m, extra = {}) {
-  return {
-    id: uid('c'),
-    type: m.type,
-    mediaId: m.id,
-    start: 0,
-    in: 0,
-    duration: m.type === 'image' ? 4 : Math.max(MIN_CLIP, m.duration || 4),
-    speed: 1,
-    volume: 1,
-    muted: false,
-    fadeIn: 0,
-    fadeOut: 0,
-    ...baseVisual(),
-    crop: { l: 0, t: 0, r: 0, b: 0 },
-    fit: 'contain',
-    bg: null,
-    adjust: {},
-    filter: { id: 'none', intensity: 100 },
-    transition: null,
-    ...extra,
-  };
-}
-
-export function newTextClip(style = {}, extra = {}) {
-  return {
-    id: uid('c'), type: 'text', start: 0, duration: 3, ...baseVisual(),
-    text: { ...structuredClone(DEFAULT_TEXT), ...structuredClone(style) },
-    ...extra,
-  };
-}
-
-export function newShapeClip(preset = {}, extra = {}) {
-  const shape = { ...structuredClone(DEFAULT_SHAPE), ...structuredClone(preset) };
-  return { id: uid('c'), type: 'shape', start: 0, duration: 4, ...baseVisual(), shape, ...extra };
-}
-
-export function newEffectClip(kind, id, extra = {}) {
-  return { id: uid('c'), type: 'effect', start: 0, duration: 3, effect: { kind, id, intensity: 100 }, ...extra };
-}
+export { newTrack, createProject, newMediaClip, newTextClip, newShapeClip, newEffectClip };
 
 export const kindFor = (clip) => (clip.type === 'text' || clip.type === 'shape' ? 'text' : clip.type === 'effect' ? 'effect' : clip.type === 'audio' ? 'audio' : 'overlay');
 
@@ -209,6 +141,7 @@ export const useStore = create((set, get) => ({
   zoom: 60, // pixels por segundo
   snapping: true,
   leftTab: 'media',
+  modeloAba: 'preencher',   // aba Modelos: 'preencher' | 'galeria'
   toast: null,
   modal: null,
   trimMediaId: null,
@@ -420,6 +353,13 @@ export const useStore = create((set, get) => ({
     try {
       let [st] = await api.statFiles([m.path]);
       let changed = false;
+      if (!st.exists && m.gera) {
+        // fundo ou área de um modelo pronto: é um desenho do próprio editor, basta gravar de novo
+        const { gravaImagem } = await import('./engine/modelos.js');
+        get().updateMediaSilent(id, { path: await gravaImagem(m), fp: undefined, chk: undefined });
+        m = get().project.media.find((x) => x.id === id);
+        [st] = await api.statFiles([m.path]);
+      }
       if (!st.exists) {
         get().setMeta(id, { status: 'probing' });
         const hints = [...new Set(get().project.media.map((x) => x.path.replace(/[\\/][^\\/]*$/, '')))];
@@ -674,6 +614,55 @@ export const useStore = create((set, get) => ({
 
   // ---------- Adicionar à linha do tempo ----------
   // opts: { target: 'main' | 'overlay' | 'audio', time, index, trackId, newTrackPos }
+  // ---------- Modelos prontos ----------
+  /** Coloca fotos/vídeos nas áreas: itens = [{ path } | { mediaId }], a partir da área clipId; os demais vão para as próximas vazias. */
+  async preencheVagas(clipId, itens) {
+    const s = get();
+    s.pause();
+    const vagas = vagasDe(s.project), alvo = vagas.find((c) => c.id === clipId);
+    const fila = [...(alvo ? [alvo] : []), ...vagas.filter((c) => c !== alvo && !c.vaga.cheia)].map((c) => c.id);
+    const pid = s.project.id, usados = itens.slice(0, fila.length);
+    const ids = [];
+    for (const it of usados) ids.push(it.mediaId || (await get().importPaths([it.path]))[0]);
+    if (get().project?.id !== pid) return false;
+    const avisos = [], feitos = [];
+    get().commit((p) => {
+      ids.forEach((mid, i) => {
+        const c = findClip(p, fila[i])?.clip, m = p.media.find((x) => x.id === mid), st = get().meta[mid]?.status;
+        if (!c || !m) return;
+        if (m.type === 'audio') { avisos.push(`"${m.name}" é um áudio: aqui entram fotos e vídeos.`); return; }
+        if (!m.width || st === 'error' || st === 'missing') { avisos.push(`Não foi possível ler "${m.name}".`); return; }
+        const r = encaixaVaga(c, m);
+        if (!r.ok) { avisos.push(`"${m.name}" é curto demais: esta área precisa de um vídeo de pelo menos ${String(r.falta).replace('.', ',')} s.`); return; }
+        if (r.lento) avisos.push(`"${m.name}" é mais curto que a cena e vai passar mais devagar.`);
+        feitos.push(c.id);
+      });
+      return feitos.length > 0;
+    });
+    if (itens.length > fila.length) avisos.push(`${itens.length - fila.length} arquivo(s) sobraram: não há mais áreas vazias.`);
+    if (avisos.length) get().toastMsg(avisos[0], feitos.length ? 'info' : 'err', 6000);
+    if (feitos.length) get().mostraClipe(feitos[0]);
+    return feitos.length > 0;
+  },
+  /** Leva a agulha para um ponto em que o clipe já entrou por inteiro (depois da animação de entrada). */
+  mostraClipe(id) {
+    const c = findClip(get().project, id)?.clip;
+    if (!c) return;
+    get().pause();
+    const ent = Math.max(c.animIn?.duration || 0, 0.8);
+    get().setTime(c.start + Math.min(c.duration * 0.5, ent + 0.1));
+  },
+  /** Muda um campo de texto do modelo em todas as cenas em que ele aparece, ajustando a letra ao espaço. */
+  async mudaCampo(nome, txt) {
+    const { ajustaCampo } = await import('./engine/modelos.js');
+    get().commit((p) => {
+      for (const c of p.tracks.flatMap((t) => t.clips)) {
+        if (c.campo?.nome !== nome || !c.text) continue;
+        c.campo.txt = txt;
+        ajustaCampo(c, p.width, p.height);
+      }
+    }, { silent: true, keepTracks: true });
+  },
   addMedia(mediaId, opts = {}) {
     const s = get();
     const m = s.project.media.find((x) => x.id === mediaId);

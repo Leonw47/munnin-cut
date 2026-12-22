@@ -5,6 +5,7 @@ import { RATIOS } from '../shared/defs.js';
 import { fmtTime } from '../shared/timeline.js';
 import { mediaUrl } from '../engine/util.js';
 import { openProjectFromFile } from '../App.jsx';
+import GaleriaModelos from './GaleriaModelos.jsx';
 
 function Shape({ r }) {
   const w = r.w ? (r.w >= r.h ? 22 : (22 * r.w) / r.h) : 18;
@@ -61,6 +62,8 @@ export default function Home() {
           ))}
           <button onClick={() => openProjectFromFile()}><FolderOpen size={16} /> Abrir arquivo .mcut</button>
         </div>
+
+        <GaleriaModelos resumida />
 
         <div className="lp-section-title">Projetos recentes</div>
         {drafts && !drafts.length && <div className="hint">Nenhum projeto ainda. Eles aparecem aqui e são salvos automaticamente enquanto você edita.</div>}

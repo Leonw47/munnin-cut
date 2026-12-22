@@ -3,6 +3,9 @@ import { drawTransition } from '../../src/engine/transitions.js';
 import { Compositor } from '../../src/engine/compositor.js';
 import { makeCanvas } from '../../src/engine/util.js';
 import { EFFECTS } from '../../src/shared/effects.js';
+import '../../src/fonts.js';
+import { preparaModelo, previaDoModelo } from '../../src/engine/modelos.js';
+import { layoutText } from '../../src/engine/text.js';
 
 const img = (src) => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
@@ -41,6 +44,38 @@ const TAREFAS = {
       ms[id] = Math.round((performance.now() - t0) / ts.length);
     });
     return { png: F.toDataURL('image/png'), ms };
+  },
+  // folha dos modelos: um quadro por cena (perto do fim dela) + textos que saem da tela ou se sobrepõem
+  async modelos({ ids, ratio, h, porLinha, cor = 0, cores }) {
+    const itens = [], avisos = [];
+    for (const id of ids) {
+      const p = await preparaModelo(id, ratio, cores?.[id]?.[cor]);
+      const main = p.tracks.find((t) => t.main).clips, tx = p.tracks.flatMap((t) => t.clips).filter((c) => c.type === 'text');
+      const caixa = (c) => { const { boxW: w, boxH: b } = layoutText(c.text, 1), x = c.transform.x * p.width, y = c.transform.y * p.height; return { x0: x - w / 2, x1: x + w / 2, y0: y - b / 2, y1: y + b / 2 }; };
+      const nome = (c) => `${id} ${ratio} "${c.campo.nome}"`;
+      tx.forEach((c, i) => {
+        const a = caixa(c), W2 = p.width / 2, H2 = p.height / 2;
+        if (a.x0 < -W2 || a.x1 > W2 || a.y0 < -H2 || a.y1 > H2) avisos.push(`${nome(c)} sai da tela`);
+        if (c.text.size < c.campo.tam * 0.7) avisos.push(`${nome(c)} letra encolheu para ${Math.round((c.text.size / c.campo.tam) * 100)}%`);
+        for (const d of tx.slice(i + 1)) {
+          if (Math.min(c.start + c.duration, d.start + d.duration) - Math.max(c.start, d.start) < 0.05) continue;
+          const b = caixa(d), ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+          if (ox > 4 && oy > 4) avisos.push(`${nome(c)} × "${d.campo.nome}" sobrepostos ${Math.round(ox)}×${Math.round(oy)}`);
+        }
+      });
+      const w = Math.round((h * p.width) / p.height), cv = makeCanvas(w, h), draw = previaDoModelo(p, cv, cor > 0);
+      main.forEach((c, i) => {
+        const fim = c.start + c.duration - (c.transition?.duration || 0);
+        const q = makeCanvas(w, h);
+        draw(Math.max(c.start, fim - 0.45));
+        q.getContext('2d').drawImage(cv, 0, 0);
+        itens.push({ q, rot: i ? '' : id });
+      });
+    }
+    const w = itens[0].q.width + 6, F = makeCanvas(w * porLinha, (h + 18) * Math.ceil(itens.length / porLinha)), x = F.getContext('2d');
+    x.fillStyle = '#111'; x.fillRect(0, 0, F.width, F.height); x.font = '700 13px Arial'; x.fillStyle = '#fff';
+    itens.forEach(({ q, rot }, i) => { const ox = (i % porLinha) * w, oy = Math.floor(i / porLinha) * (h + 18); x.fillText(rot, ox + 3, oy + 13); x.drawImage(q, ox, oy + 18); });
+    return { png: F.toDataURL('image/png'), avisos };
   },
 };
 (async () => {

@@ -125,6 +125,8 @@ textarea { resize: vertical; width: 100%; }
   flex: 1 0 auto; min-width: 34px; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 5px 2px 4px; border-radius: 6px; background: transparent; border: 0; color: var(--text-2); font-size: 10.5px;
 }
+.lp-tabs.cheia { padding-left: 2px; padding-right: 2px; }
+.lp-tabs.cheia .lp-tab { min-width: 0; padding-left: 0; padding-right: 0; font-size: 9.2px; }
 .lp-tab:hover { background: var(--panel-3); }
 .lp-tab.active { color: var(--accent); }
 .lp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
@@ -544,3 +546,46 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 12p
 .silencio-barra .fica { position: absolute; top: 0; bottom: 0; background: rgba(34, 197, 94, 0.55); }
 .silencio-barra .sai { position: absolute; top: 6px; bottom: 6px; background: rgba(239, 68, 68, 0.7); border-radius: 2px; }
 .player-stage canvas.fora-tela { position: absolute; left: 0; top: 0; background: transparent; box-shadow: none; pointer-events: none; }
+/* modelos prontos */
+.modelos-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.modelos-topo .lp-section-title { margin: 0; }
+.modelos-topo .cats { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+.cat-chip { border: 1px solid var(--line-2); background: var(--panel); color: var(--text-2); border-radius: 20px; padding: 4px 11px; font-size: 11.5px; cursor: pointer; }
+.cat-chip:hover { color: var(--text); }
+.cat-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.modelos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-bottom: 26px; align-items: start; }
+.modelos.deitado { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.modelos.linha { display: flex; overflow-x: auto; padding-bottom: 8px; }
+.modelos.linha .modelo { flex: 0 0 150px; }
+.modelos.linha.deitado .modelo { flex-basis: 250px; }
+.lp-body .modelos { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.lp-body .modelos.deitado { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.modelo { border: 0; background: none; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
+.modelo .tela { border-radius: 10px; overflow: hidden; border: 1.5px solid transparent; background: #1d1d20; display: block; }
+.modelo:hover .tela, .modelo:focus-visible .tela { border-color: var(--accent); }
+.modelo canvas { display: block; width: 100%; height: auto; }
+.modelo .nome { font-weight: 600; font-size: 12.5px; margin-top: 7px; }
+.modelo .desc { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.modelo-abrir { display: flex; gap: 22px; align-items: flex-start; }
+.modelo-abrir canvas { border-radius: 10px; background: #000; display: block; }
+.modelo-abrir .lado { flex: 1; min-width: 220px; display: grid; gap: 14px; }
+.cores-modelo { display: flex; gap: 8px; flex-wrap: wrap; }
+.cores-modelo button { display: flex; align-items: center; gap: 7px; border: 1.5px solid var(--line-2); background: var(--panel); border-radius: 20px; padding: 4px 11px 4px 5px; color: var(--text-2); cursor: pointer; }
+.cores-modelo button.on { border-color: var(--accent); color: var(--text); }
+.cores-modelo i { width: 20px; height: 20px; border-radius: 50%; display: block; }
+.vaga-item { display: flex; align-items: center; gap: 10px; padding: 7px; border-radius: 9px; background: var(--panel-3); border: 1.5px solid transparent; margin-bottom: 7px; cursor: pointer; }
+.vaga-item:hover { border-color: var(--line-2); }
+.vaga-item.alvo { border-color: var(--accent); }
+.vaga-item .mini { position: relative; width: 62px; height: 44px; flex: 0 0 62px; border-radius: 6px; overflow: hidden; background: #111; display: grid; place-items: center; color: var(--muted); }
+.vaga-item .mini img { width: 100%; height: 100%; object-fit: cover; }
+.vaga-item .mini.vazia { background: none; border: 1.5px dashed var(--line-2); }
+.vaga-item .txt { flex: 1; min-width: 0; font-size: 12px; }
+.vaga-item .txt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campo-modelo { margin-bottom: 10px; }
+.campo-modelo label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.campo-modelo textarea { width: 100%; resize: vertical; min-height: 30px; font-family: inherit; }
+.vaga-mais { position: absolute; border: 0; border-radius: 50%; background: transparent; cursor: pointer; padding: 0; }
+.vaga-mais:hover, .vaga-mais:focus-visible { background: rgba(25, 211, 223, 0.35); box-shadow: 0 0 0 3px var(--accent); }
+.vaga-alvo { position: absolute; border: 3px solid var(--accent); background: rgba(25, 211, 223, 0.18); pointer-events: none; }
+.aviso-vagas { display: flex; align-items: center; gap: 12px; background: #3a2c10; border: 1px solid #7a5a1c; color: #ffe0a3; border-radius: 8px; padding: 9px 12px; margin: 0 0 14px; font-size: 12px; }
+.aviso-vagas span { flex: 1; }

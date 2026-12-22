@@ -112,6 +112,17 @@ export function shapeMargin(sh, k) {
   return Math.ceil(m);
 }
 
+// Degradê do preenchimento: da cor da forma (opacidade a1) até cor2 (a2), no ângulo ang (0 = esquerda → direita, 90 = de cima
+// para baixo). Com a2 = 0 a forma vai sumindo: serve para escurecer só um lado da foto atrás de um texto.
+function degrade(ctx, sh, w, h) {
+  const { cor2 = '#000000', a1 = 1, a2 = 1, ang = 90 } = sh.grad, r = (ang * Math.PI) / 180;
+  const cx = Math.cos(r), cy = Math.sin(r), L = (Math.abs(w * cx) + Math.abs(h * cy)) / 2;
+  const g = ctx.createLinearGradient(-cx * L, -cy * L, cx * L, cy * L);
+  g.addColorStop(0, hexToRgba(sh.fill || '#ffffff', a1));
+  g.addColorStop(1, hexToRgba(cor2, a2));
+  return g;
+}
+
 // Desenha a forma centrada em (0,0) no sistema atual do ctx.
 export function drawShape(ctx, sh, k) {
   const w = Math.max(0.5, sh.w * k), h = Math.max(0.5, sh.h * k);
@@ -130,7 +141,7 @@ export function drawShape(ctx, sh, k) {
   if (sh.fillOn !== false) {
     shadowOn();
     shadowUsed = true;
-    ctx.fillStyle = sh.fill || '#ffffff';
+    ctx.fillStyle = sh.grad?.on ? degrade(ctx, sh, w, h) : sh.fill || '#ffffff';
     ctx.fill();
   }
   if (sh.stroke?.enabled && sh.stroke.width > 0) {

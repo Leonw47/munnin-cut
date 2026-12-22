@@ -3,6 +3,8 @@ import { Play, Pause, Maximize, Minimize, ChevronDown, Clapperboard, SkipBack, S
 import { useStore } from '../store.js';
 import { engine } from '../engine/index.js';
 import { clipBox } from '../engine/compositor.js';
+import { dnd } from '../dnd.js';
+import { Vagas, vagaNoPonto } from './Vagas.jsx';
 import { RATIOS, sizeFromMedia } from '../shared/defs.js';
 import { fmtTime, projectDuration, mainTrack, findClip } from '../shared/timeline.js';
 import { Dropdown, MenuItem } from './ui.jsx';
@@ -410,6 +412,7 @@ export default function Player() {
   const [stageBg, setStageBg] = useState(() => { try { return localStorage.getItem('mc.stagebg') || FUNDOS[0].cor; } catch { return FUNDOS[0].cor; } });
   useEffect(() => { try { localStorage.setItem('mc.pzoom', String(pzoom)); localStorage.setItem('mc.stagebg', stageBg); } catch { /* ignore */ } }, [pzoom, stageBg]);
   const [isFs, setIsFs] = useState(false);
+  const [vagaAlvo, setVagaAlvo] = useState(null);
   const [idle, setIdle] = useState(false);
   const idleTimer = useRef(null);
 
@@ -496,15 +499,38 @@ export default function Player() {
     }, { keepTracks: true });
   };
 
+  // projeto de modelo: soltar uma foto/vídeo (da biblioteca ou do Windows) em cima de uma área coloca ela ali
+  const vagaDoEvento = (e) => {
+    const st = useStore.getState(), item = dnd.item, arquivos = [...(e.dataTransfer?.types || [])].includes('Files');
+    if (!st.project.modelo || !(arquivos || item?.kind === 'media')) return null;
+    const r = canvasRef.current.getBoundingClientRect();
+    return vagaNoPonto(st.project, st.time, e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+  };
+  const arrasta = (e) => {
+    const v = vagaDoEvento(e);
+    setVagaAlvo(v?.id || null);
+    if (v) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  };
+  const solta = (e) => {
+    const v = vagaDoEvento(e), item = dnd.item;
+    setVagaAlvo(null);
+    if (!v) return;
+    e.preventDefault();
+    e.nativeEvent.__timelineHandled = true;   // a janela não importa de novo
+    const itens = item?.kind === 'media' ? (item.ids || [item.id]).map((mediaId) => ({ mediaId })) : [...e.dataTransfer.files].map((f) => ({ path: window.api.pathForFile(f) })).filter((x) => x.path);
+    if (itens.length) useStore.getState().preencheVagas(v.id, itens);
+  };
+
   const s = useStore.getState;
   return (
     <div className="panel">
       <div className="panel-head">Reprodutor <span style={{ marginLeft: 'auto', color: 'var(--faint)', fontWeight: 400 }}>{project.width}×{project.height} · {project.fps} fps</span></div>
-      <div className="player-stage" ref={stageRef} onMouseMove={isFs ? wake : undefined} style={isFs ? undefined : { background: stageBg }}>
+      <div className="player-stage" ref={stageRef} onDragOver={arrasta} onDragLeave={() => setVagaAlvo(null)} onDrop={solta} onMouseMove={isFs ? wake : undefined} style={isFs ? undefined : { background: stageBg }}>
         {pzoom < 0.999 && !isFs && <canvas ref={foraRef} className="fora-tela" style={{ width: palco.w, height: palco.h }} />}
         <div style={{ position: 'relative', width: size.w, height: size.h }}>
           <canvas ref={canvasRef} style={{ width: size.w, height: size.h }} />
           {size.w > 0 && !isFs && <TransformOverlay W={size.w} H={size.h} folga={pzoom < 0.999 ? Math.max(size.w, size.h) * 2 : 0} />}
+          {size.w > 0 && !isFs && !playing && project.modelo && <Vagas W={size.w} H={size.h} alvo={vagaAlvo} />}
           {!hasClips && (
             <div className="empty-stage" style={{ position: 'absolute', inset: 0, justifyContent: 'center', pointerEvents: 'none' }}>
               <Clapperboard size={34} />

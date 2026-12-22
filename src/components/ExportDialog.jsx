@@ -6,6 +6,7 @@ import { EXPORT_FORMATS, RESOLUTIONS, FPS_LIST, QUALITIES, CONTAINERS, videoKbps
 import { exportSize } from '../shared/graph.js';
 import { projectDuration, fmtTime } from '../shared/timeline.js';
 import { startExport } from '../exporter.js';
+import { vagasDe } from '../shared/vaga.js';
 import { FORMATOS_EM_PARTES } from '../shared/partes.js';
 import { mediaUrl } from '../engine/util.js';
 import { Modal, Seg, Toggle, Slider } from './ui.jsx';
@@ -49,6 +50,7 @@ export default function ExportDialog() {
     } catch { /* ignore */ }
   }, [container, codec, other, res, quality, customMbps, motor, partes]);
 
+  const vazias = vagasDe(project).filter((c) => !c.vaga.cheia);
   const codecs = CONTAINERS[container]?.codecs || [];
   const codecDef = codecs.find((c) => c.id === codec) || codecs[0];
   const format = container === 'other' ? other : codecDef.format;
@@ -137,6 +139,12 @@ export default function ExportDialog() {
         </div>
       </div>
 
+      {st.phase === 'setup' && vazias.length > 0 && (
+        <div className="aviso-vagas">
+          <span>{vazias.length === 1 ? 'Uma área do modelo ainda está sem foto' : `${vazias.length} áreas do modelo ainda estão sem foto`}: {vazias.slice(0, 3).map((c) => c.vaga.nome).join(', ')}{vazias.length > 3 ? ' e outras' : ''}. O vídeo sairia com o desenho de "Sua foto ou vídeo".</span>
+          <button className="btn small" onClick={() => { close(); useStore.setState({ leftTab: 'modelos', modeloAba: 'preencher' }); useStore.getState().mostraClipe(vazias[0].id); }}>Preencher</button>
+        </div>
+      )}
       {st.phase === 'setup' && (
         <div className="export-grid">
           <label>Nome</label>

@@ -743,6 +743,17 @@ function ShapeTab({ clip }) {
       <Section title="Preenchimento" right={<Toggle on={sh.fillOn !== false} onChange={(v) => upd(id, (c) => { c.shape.fillOn = v; })} />}>
         {sh.fillOn !== false && <Field label="Cor"><ColorInput value={sh.fill} onChange={(v) => set((s) => { s.fill = v; })} /></Field>}
       </Section>
+      {sh.fillOn !== false && (
+        <Section title="Degradê" right={<Toggle on={!!sh.grad?.on} onChange={(v) => upd(id, (c) => { c.shape.grad = { cor2: '#000000', a1: 1, a2: 1, ang: 90, ...c.shape.grad, on: v }; })} />}>
+          {sh.grad?.on && <>
+            <Field label="Segunda cor"><ColorInput value={sh.grad.cor2} onChange={(v) => set((s) => { s.grad.cor2 = v; })} /></Field>
+            <Field label="Força no início"><Slider value={Math.round((sh.grad.a1 ?? 1) * 100)} min={0} max={100} onChange={(v) => set((s) => { s.grad.a1 = v / 100; })} /></Field>
+            <Field label="Força no fim"><Slider value={Math.round((sh.grad.a2 ?? 1) * 100)} min={0} max={100} onChange={(v) => set((s) => { s.grad.a2 = v / 100; })} /></Field>
+            <Field label="Direção"><Slider value={sh.grad.ang ?? 90} min={0} max={360} onChange={(v) => set((s) => { s.grad.ang = v; })} /></Field>
+            <div className="hint">Com a força em 0 a forma some naquele lado: bom para escurecer a foto só atrás do texto.</div>
+          </>}
+        </Section>
+      )}
       <Section title="Contorno" right={<Toggle on={!!sh.stroke?.enabled} onChange={(v) => upd(id, (c) => { c.shape.stroke = { ...c.shape.stroke, enabled: v }; })} />}>
         {sh.stroke?.enabled && <>
           <Field label="Cor"><ColorInput value={sh.stroke.color} onChange={(v) => set((s) => { s.stroke.color = v; })} /></Field>

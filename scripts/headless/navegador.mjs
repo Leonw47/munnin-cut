@@ -11,9 +11,10 @@ let codigo = null;
 export async function noNavegador(tarefa) {
   codigo ??= (async () => {
     const r = await build({ configFile: false, logLevel: 'error', build: { write: false, minify: false, lib: { entry: path.resolve('scripts/headless/pagina.js'), formats: ['iife'], name: 'x' } } });
-    return (Array.isArray(r) ? r[0] : r).output.find((o) => o.type === 'chunk').code;
+    const out = (Array.isArray(r) ? r[0] : r).output;
+    return { js: out.find((o) => o.type === 'chunk').code, css: out.filter((o) => o.fileName.endsWith('.css')).map((o) => o.source).join('\n') };
   })();
-  const js = await codigo;
+  const { js, css } = await codigo;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-headless-'));
   let srv, p, to;
   try {
@@ -22,8 +23,9 @@ export async function noNavegador(tarefa) {
       srv = http.createServer((q, r) => {
         if (q.method === 'POST') { const bs = []; q.on('data', (b) => bs.push(b)); q.on('end', () => { r.end(); ok(Buffer.concat(bs).toString('utf8')); }); return; }
         if (q.url === '/js') { r.setHeader('content-type', 'text/javascript; charset=utf-8'); r.end(`window.TAREFA=${JSON.stringify(tarefa)};\n${js}`); return; }
+        if (q.url === '/css') { r.setHeader('content-type', 'text/css; charset=utf-8'); r.end(css); return; }
         r.setHeader('content-type', 'text/html; charset=utf-8');
-        r.end(q.url === '/' ? '<!doctype html><meta charset="utf-8"><body><script src="/js"></script>' : '');
+        r.end(q.url === '/' ? '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css"><body><script src="/js"></script>' : '');
       });
       srv.listen(0, '127.0.0.1', () => {
         p = spawn(EDGE, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', `--user-data-dir=${path.join(dir, 'perfil')}`, `http://127.0.0.1:${srv.address().port}/`], { windowsHide: true, stdio: 'ignore' });

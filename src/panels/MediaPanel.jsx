@@ -131,7 +131,8 @@ const MediaRow = React.memo(function MediaRow({ m, mt, used, selected, multi, on
 const lerVer = () => { try { return localStorage.getItem('mc.libVer') || 'lista'; } catch { return 'lista'; } };
 
 export default function MediaPanel() {
-  const media = useStore((s) => s.project.media);
+  const todas = useStore((s) => s.project.media);
+  const media = useMemo(() => todas.filter((m) => !m.modelo), [todas]);   // sem os fundos e as áreas vazias dos modelos
   const meta = useStore((s) => s.meta);
   const tracks = useStore((s) => s.project.tracks);
   const libSel = useStore((s) => s.libSel);

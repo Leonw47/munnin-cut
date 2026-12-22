@@ -249,6 +249,7 @@ function scopeDir(scope) {
   if (scope === 'recordings') return recordingsDir;
   if (scope === 'capas') { const d = path.join(docsRoot, 'Capas'); fs.mkdirSync(d, { recursive: true }); return d; }
   if (scope === 'voz') return voz.dir;
+  if (scope === 'modelos') { const d = path.join(docsRoot, 'Modelos'); fs.mkdirSync(d, { recursive: true }); return d; }
   if (typeof scope === 'string' && scope.startsWith('job:')) {
     const id = scope.slice(4).replace(/[^a-z0-9_-]/gi, '');
     const d = path.join(jobsRoot, id);
@@ -257,6 +258,11 @@ function scopeDir(scope) {
   }
   throw new Error('escopo inválido');
 }
+// fundos e áreas dos modelos prontos: o mesmo desenho serve a todos os projetos
+ipcMain.handle('modelos:arquivo', (_e, name) => {
+  const f = path.join(scopeDir('modelos'), path.basename(String(name)));
+  return fs.existsSync(f) ? f : null;
+});
 ipcMain.handle('fs:write', async (_e, scope, name, bytes) => {
   const safe = path.basename(String(name)).replace(/[<>:"|?*]/g, '_');
   const file = path.join(scopeDir(scope), safe);

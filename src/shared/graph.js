@@ -693,7 +693,8 @@ export function buildExport({ project: src, mediaMap, out, textAssets = {}, fxAs
               const x = L('lx');
               F.push(`[${m}]format=gbrp[${x}];[${idx}:v]${up}format=gbrp,setpts=PTS-STARTPTS[${y}];[${x}][${y}]blend=all_mode=screen[${o}]`);
             } else {
-              F.push(`[${idx}:v]${up}format=rgba,setpts=PTS-STARTPTS[${y}];[${m}][${y}]overlay=eof_action=pass:format=auto[${o}]`);
+              // tudo em YUV: com format=auto a imagem inteira ia para RGB e voltava, e saía levemente mais rosada que a prévia
+              F.push(`[${idx}:v]${up}format=rgba,format=yuva420p,setpts=PTS-STARTPTS[${y}];[${m}][${y}]overlay=eof_action=pass:format=yuv420[${o}]`);
             }
             m = o;
           }

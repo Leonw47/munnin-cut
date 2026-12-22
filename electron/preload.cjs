@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('api', {
   reverse: (p, kind, jobId) => ipcRenderer.invoke('media:reverse', p, kind, jobId),
   onProxyProgress: on('media:proxyProgress'),
 
+  modeloArquivo: (name) => ipcRenderer.invoke('modelos:arquivo', name),
   writeFile: (scope, name, bytes) => ipcRenderer.invoke('fs:write', scope, name, bytes),
   exists: (paths) => ipcRenderer.invoke('fs:exists', paths),
   statFiles: (paths) => ipcRenderer.invoke('media:stat', paths),
