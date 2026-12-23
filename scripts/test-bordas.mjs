@@ -17,7 +17,8 @@ const DIR = path.join(os.tmpdir(), 'munnin-cut-test', 'bordas');
 fs.mkdirSync(DIR, { recursive: true });
 const p = (n) => path.join(DIR, n);
 const semCorrecao = process.argv.includes('--sem-correcao');
-const so = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const [pi, pn] = (process.argv.find((a) => /^\d+\/\d+$/.test(a)) || '1/1').split('/').map(Number);   // fatia: 2/6
+const so = process.argv.slice(2).filter((a) => !a.startsWith('--') && !/^\d+\/\d+$/.test(a));
 
 const W = 1080, H = 1350;
 if (!fs.existsSync(p('v.mp4'))) {
@@ -74,10 +75,11 @@ for (const tr of TRANSITIONS) {
 casos.push({ nome: 'transição mc_whipr 1080x1920', proj: projeto({ w: 1080, h: 1920, transicao: { id: 'mc_whipr', duration: 0.6 } }), tempos: [0.5, 1.3, 2.3], w: 1080, h: 1920 });
 
 let falhas = 0, feitos = 0;
-for (const c of casos) {
+for (const [k, c] of casos.entries()) {
+  if (k % pn !== pi - 1) continue;
   if (so.length && !so.some((s) => c.nome.includes(s))) continue;
   const w = c.w || W, h = c.h || H;
-  const out = p('out.mp4'), graphPath = p('graph.txt');
+  const out = p(`out${pi}.mp4`), graphPath = p(`graph${pi}.txt`);
   const { args, graph } = buildExport({ project: c.proj, mediaMap: { v, i }, out: { format: 'mp4', width: w, height: h, fps: 30, quality: 'small' }, fxAssets: c.fxAssets || {}, outPath: out, graphPath });
   fs.writeFileSync(graphPath, semCorrecao ? graph.replaceAll('scale=flags=bicubic+accurate_rnd,format=gbrp', 'format=gbrp') : graph);
   feitos++;

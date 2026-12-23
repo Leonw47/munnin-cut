@@ -7,6 +7,8 @@ Baixe o instalador da versão mais recente em **Releases** (`MunninCut-Setup-<ve
 clique em **Mais informações → Executar assim mesmo**.
 
 ## O que tem
+- Modelos prontos: 16 modelos (eventos, igreja, vendas, festas, fotos, avisos) em 9:16, 1:1 e 16:9 e 3 combinações de cores;
+  troque os textos, ponha as fotos e vídeos nas áreas marcadas e exporte — ou edite tudo como um projeto comum.
 - Linha do tempo com faixa principal magnética, sobreposições, textos, stickers, formas, efeitos e áudios;
   dividir (Ctrl+B), aparar, mover, duplicar, copiar/colar, desfazer/refazer, ímã e zoom;
   seleção de vários clipes (Ctrl+clique, Ctrl+A ou retângulo) para mover, copiar e excluir juntos — e, se forem do
@@ -27,16 +29,17 @@ clique em **Mais informações → Executar assim mesmo**.
   mexer no que está fora da tela, com a cor do fundo em volta configurável.
 - Efeito aplicado só numa área (oval/retângulo, bordas suaves, inverter), mexida no reprodutor como uma imagem.
 - Cortar silêncios automaticamente; biblioteca em páginas para muitas mídias; escala/largura/altura até 2000%.
-- Transições (24, via `xfade`), animações de entrada/saída, filtros de cor, ajustes (brilho, contraste,
+- Animações de entrada/saída, filtros de cor, ajustes (brilho, contraste,
   saturação, temperatura, matiz, nitidez, vinheta, desfoque) e efeitos (VHS, granulado, flash, barras de cinema…).
-- 115 efeitos no estilo CapCut, em categorias: Elementos (fogo, explosão, impacto, raios, faíscas, fumaça, debaixo
+- 142 efeitos no estilo CapCut, em categorias: Atmosfera (folhas de outono, tempestade, aurora boreal, neblina…), Elementos (fogo, explosão, impacto, raios, faíscas, fumaça, debaixo
   d'água, gotas na lente…), Distorção (ondulação, redemoinho, calor, olho de peixe, derreter…), Básico (fades, abrir/fechar, desfoque pulsante…), Luz suave,
   Câmera (zoom lento, zoom rápido, pulsar, tremor, terremoto, balanço, girar, panorâmica, estroboscópio, REC),
   Retrô (VHS, filme antigo, Super 8…), Glitch (RGB, blocos, pixel, onda), Luz e cor (brilho suave, sonho,
   vazamento de luz, arco-íris, duotones), Divisão (2/3/4/9 telas, espelhos, caleidoscópio) e Partículas
   (corações, estrelas, confete, neve, chuva, bolhas, contagem 3-2-1), Iluminação (raios, holofote,
   lens flare, bokeh, borda neon…), Aura e Transição criativa (giro de câmera, chicote, impacto…).
-- 34 transições, incluindo as de câmera (giro, zoom, chicote, rolar, impacto) com desfoque de movimento;
+- 77 transições: básicas, de câmera (giro, zoom, chicote, rolar, impacto) com desfoque de movimento, luz, formas, tinta e
+  papel, distorção e glitch;
   as de mistura também valem entre clipes encostados nas faixas de cima.
 - Cortar áudio direto no bloco da linha do tempo (com a duração à vista) ou antes de inserir: direto no cartão
   da biblioteca (clique e arraste as alças; Shift = ajuste fino) ou na janela de corte (botão direito; teclas I e O).
@@ -86,7 +89,11 @@ clique em **Mais informações → Executar assim mesmo**.
   transições e de efeitos que contam o próprio tempo).
 - `public/voz-worklet.js` + `src/engine/voz.js` + `electron/voz.js` — limpeza da voz: o mesmo processador roda
   no AudioWorklet da prévia, no OfflineAudioContext da exportação e (perfil do ruído) no processo principal.
-- `electron/ytdlp.js` — áudio do YouTube: instala/atualiza o yt-dlp e usa o próprio Electron como runtime de
+- `src/shared/modelos.js` + `src/engine/modelos.js` — os modelos prontos: cada um é uma receita que monta um projeto comum;
+  `vaga.js` encaixa a foto ou o vídeo na área.
+- `src/shared/masktrans.js` — transições por máscara, iguais na prévia e no FFmpeg.
+- `electron/links.js` + `electron/contas.js` — links aceitos no download e a conta opcional (YouTube/Instagram).
+- `electron/ytdlp.js` — download do YouTube e do Instagram: instala/atualiza o yt-dlp e usa o próprio Electron como runtime de
   JavaScript (`ELECTRON_RUN_AS_NODE`), que o YouTube exige.
 - `scripts/sfx/` — síntese dos efeitos sonoros (osciladores, ruídos, filtros, reverb, Karplus-Strong);
   `npm run sfx` gera `resources/sfx` (o `npm run dist` gera sozinho).
@@ -111,6 +118,10 @@ node scripts/test-legendas-grupo.mjs                  # tempos das legendas (voz
 node scripts/test-cadeia.mjs                          # sequência longa de fotos com transição: exporta até o fim, mistura certa
 node scripts/test-paridade.mjs                        # vídeo exportado = prévia (tamanho/posição das camadas animadas)
 node scripts/test-partes.mjs                          # exportar em partes = exportar inteiro (quadro a quadro, sem perda)
+node scripts/test-transicoes-paridade.mjs             # transições: prévia = exportação (sem janela)
+node scripts/test-efeitos-paridade.mjs 1/4 atmos light # efeitos: prévia = exportação (sem janela)
+node scripts/test-modelos-ui.mjs                      # modelos prontos, da galeria ao vídeo exportado (sem janela)
 ```
-Testes de interface: `MC_AUTOTEST=scripts/autotest-ui.js npx electron .` (também `autotest-interact.js`, `autotest-fx.js`, `autotest-v12.js`, `autotest-v13.js`, `autotest-v14.js`, `autotest-v15.js`, `autotest-v16.js`, `autotest-v17.js`, `autotest-v18.js`, `autotest-fx18.js`, `autotest-v110.js`, `autotest-v111.js`, `autotest-v112.js`, `autotest-v113.js` e `autotest-scroll.js`).
+Testes de interface (abrem janelas): `node scripts/gen-amostras.mjs` e depois `node scripts/roda-autotests.mjs v114 v113 + v112 v110`
+("+" separa as filas simultâneas). Um só: `MC_AUTOTEST=scripts/autotest-ui.js npx electron .` (também `autotest-interact.js`, `autotest-fx.js`, `autotest-v12.js`, `autotest-v13.js`, `autotest-v14.js`, `autotest-v15.js`, `autotest-v16.js`, `autotest-v17.js`, `autotest-v18.js`, `autotest-fx18.js`, `autotest-v110.js`, `autotest-v111.js`, `autotest-v112.js`, `autotest-v113.js`, `autotest-v114.js` e `autotest-scroll.js`).
 O FFmpeg fica em `resources/bin/` (não versionado). Histórico de versões em [CHANGELOG.md](CHANGELOG.md).

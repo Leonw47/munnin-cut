@@ -34,6 +34,15 @@ const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#000000');
 const TO_GBRP = 'scale=flags=bicubic+accurate_rnd,format=gbrp';
 export const rgbSafe = (graph) => graph.replace(/format=gbrp\b/g, TO_GBRP);
 
+// Cor: tudo o que vira YUV no grafo é BT.709 (o padrão de vídeo HD) e a saída vai etiquetada por completo. Sem isso o
+// FFmpeg convertia fotos, textos e efeitos em BT.601 sem dizer nada no arquivo, e o player, que adivinha o padrão pelo
+// tamanho, mostrava as cores trocadas (em 1080p um vermelho 199,48,49 virava 211,63,47).
+// O chromakey faz as contas em BT.601 (veja shared/chroma.js): só ele recebe a imagem nesse padrão.
+export const cor709 = (graph) => graph
+  .replace(/format=(yuva?420p)(?![0-9a-z:])/g, 'format=$1:color_spaces=bt709:color_ranges=tv')
+  .replace(/format=yuva444p,chromakey/g, 'format=yuva444p:color_spaces=smpte170m:color_ranges=tv,chromakey');
+const SAIDA_709 = 'setparams=color_primaries=bt709:color_trc=bt709';
+
 // Vídeo HDR (iPhone grava em HLG/Dolby Vision) → SDR BT.709; sem isso as cores saem "lavadas".
 // Mesma conversão do proxy (electron/media.js). Roda depois de reduzir a camada (mais leve).
 export function hdrParaSdr(hdr) {
@@ -200,6 +209,7 @@ export function buildExport({ project: src, mediaMap, out, textAssets = {}, fxAs
     const f = [];
     const sp = c.speed || 1;
     if (m.type === 'video') {
+      if (m.matriz) f.push(`setparams=colorspace=${m.matriz}`);   // vídeo sem etiqueta de cor: o padrão que a prévia usa
       f.push('setpts=PTS-STARTPTS');
       if (Math.abs(sp - 1) > 1e-3) f.push(`setpts=PTS/${n4(sp)}`);
       f.push(`fps=${FPS}`, 'tpad=stop_mode=clone:stop_duration=1');
@@ -738,7 +748,7 @@ export function buildExport({ project: src, mediaMap, out, textAssets = {}, fxAs
     if (fmt.kind === 'gif') {
       const gw = even(Math.min(W, W >= H ? 960 : 540));
       F.push(`[${base}]fps=${Math.min(FPS, 15)},scale=${gw}:-2:flags=lanczos,split[g1][g2];[g1]palettegen=stats_mode=diff[gp];[g2][gp]paletteuse=dither=bayer:bayer_scale=4[vout]`);
-    } else F.push(`[${base}]format=yuv420p[vout]`);
+    } else F.push(`[${base}]format=yuv420p,${SAIDA_709}[vout]`);
   }
 
   // ---- Áudio de todas as faixas ----
@@ -812,5 +822,5 @@ export function buildExport({ project: src, mediaMap, out, textAssets = {}, fxAs
   if (janela) args.push('-frames:v', String(Math.max(1, B0 - A0)));
   else args.push('-t', r3(T));
   args.push('-progress', 'pipe:1', '-nostats', '-loglevel', 'error', outPath);
-  return { args, graph: rgbSafe(F.join(';\n')), duration: T };
+  return { args, graph: cor709(rgbSafe(F.join(';\n'))), duration: T };
 }

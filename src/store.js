@@ -385,7 +385,8 @@ export const useStore = create((set, get) => ({
       }
       // leitura antiga (antes da v1.8): fotos HEIC saíam com o tamanho de um ladrilho e vídeos HDR sem o aviso
       const leituraVelha = (m.pv || 1) < 2 && /\.(heic|heif|hif|mov|mp4|m4v)$/i.test(m.path);
-      if (doProbe || leituraVelha || (!m.width && m.type !== 'audio') || (!m.duration && m.type !== 'image')) {
+      const semCor = m.type === 'video' && (m.pv || 1) < 3;   // antes da v1.14 não se guardava o padrão de cor do vídeo
+      if (doProbe || leituraVelha || semCor || (!m.width && m.type !== 'audio') || (!m.duration && m.type !== 'image')) {
         get().setMeta(id, { status: 'probing' });
         const info = await api.probe(m.path);
         const mudouTam = leituraVelha && (info.width !== m.width || info.height !== m.height);

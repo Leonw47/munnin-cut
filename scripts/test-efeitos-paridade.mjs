@@ -21,12 +21,17 @@ try {
   const W = 320, H = 180;
   const raw = (...a) => execFileSync(FFMPEG, ['-v', 'error', ...a, '-frames:v', '1', '-vf', `scale=${W}:${H}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 });
   for (const [i, id] of ids.entries()) {
-    const t = Math.round((i * D + 0.8) * 30) / 30;
+    const t = Math.round((i * D + 0.8) * 30 + (id === 'lightning' ? 1 : 0)) / 30;   // em 0,8 s o raio está na virada exata entre dois brilhos
     const pv = await js(`window.__mc.useStore.getState().setTime(${t}); await new Promise((r) => setTimeout(r, 160)); const c = document.createElement('canvas'); c.width = ${W}; c.height = ${H}; c.getContext('2d').drawImage(window.__mc.engine.canvas, 0, 0, ${W}, ${H}); return c.toDataURL('image/png').split(',')[1];`);
     const fp = path.join(dir, 'pv.png');
     fs.writeFileSync(fp, Buffer.from(pv, 'base64'));
     const a = raw('-i', fp), b = raw('-ss', String(t - 0.005), '-i', saida), z = raw('-i', foto);
     let s = 0, e = 0; for (let k = 0; k < a.length; k++) { s += Math.abs(a[k] - b[k]); e += Math.abs(b[k] - z[k]); }
+    // granulado é aleatório (nunca igual ponto a ponto): compara a média de blocos de 20 × 20
+    if (EFFECTS.find((x) => x.id === id).ops?.some((o) => o.op === 'noise')) {
+      const B = 20, bl = (d) => { const m = new Float64Array((W / B) * (H / B) * 3); for (let k = 0; k < d.length; k++) { const q3 = Math.floor(k / 3), x = Math.floor((q3 % W) / B), y = Math.floor(q3 / W / B); m[(y * (W / B) + x) * 3 + (k % 3)] += d[k] / (B * B); } return m; };
+      const A = bl(a), C = bl(b); s = A.reduce((t0, v, k) => t0 + Math.abs(v - C[k]), 0) * (a.length / A.length);
+    }
     const ok = s / a.length < 6 && e / a.length > 0.3;
     if (!ok) falhas++;
     if (process.env.PARES) execFileSync(FFMPEG, ['-v', 'error', '-y', '-i', fp, '-ss', String(t - 0.005), '-i', saida, '-filter_complex', `[1:v]scale=${W}:${H}[b];[0:v][b]hstack,scale=1280:-1`, '-frames:v', '1', path.join(process.env.PARES, `fxpar_${id}.png`)]);

@@ -235,7 +235,8 @@ export function ffFilters(ops, { w, h, enable = '', t0 = 0, alpha = false } = {}
         if (alpha) {
           const f = `pow(cos(min(1,hypot(X-W/2,Y-H/2)/hypot(W/2,H/2))*${ang}),4)`;
           out.push(`geq=r='r(X,Y)*${f}':g='g(X,Y)*${f}':b='b(X,Y)*${f}':a='alpha(X,Y)'${en}`);
-        } else out.push(`vignette=angle=${ang}${en}`);
+        // em RGB, como a prévia: em YUV o filtro também multiplica o "preto" (16) e os cantos saíam escuros demais
+        } else out.push(`format=gbrp,format=rgb24,vignette=angle=${ang}${en}`);
         break;
       }
       case 'noise': out.push(`noise=alls=${Math.round(o.v * 50)}:allf=t+u${en}`); break;
@@ -247,8 +248,13 @@ export function ffFilters(ops, { w, h, enable = '', t0 = 0, alpha = false } = {}
         out.push(`drawbox=x=0:y=ih-ih*${f}:w=iw:h=ih*${f}+2:color=black:t=fill${en}`);
         break;
       }
-      case 'flash': out.push(`eq=brightness='${n4(o.v)}*abs(sin(PI*${n4(o.f || 2)}*(t-${n4(t0)})))':eval=frame${en}`); break;
-      case 'mirror': out.push(`hflip${en}`); break;
+      case 'flash': {
+        // mistura com branco, como a prévia: Y' = (1−a)·Y + a·235 e croma × (1−a)
+        const a = `${n4(o.v)}*abs(sin(PI*${n4(o.f || 2)}*(t-${n4(t0)})))`;
+        out.push(`eq=contrast='1-${a}':brightness='0.4216*${a}':saturation='1-${a}':eval=frame${en}`);
+        break;
+      }
+      case 'mirror': out.push(enable ? `hflip=enable='${enable}'` : 'hflip'); break;   // sem opções, a primeira entra com "="
       default: break;
     }
   }

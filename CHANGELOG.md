@@ -3,6 +3,45 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e versões no padrão
 [SemVer](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH — correções sobem o PATCH, recursos novos o MINOR.
 
+## [1.14.0] — 2026-12-23
+
+### Adicionado
+- **Modelos prontos** (tela inicial): 16 modelos — show, palestra, contagem regressiva, culto, noite dos jovens, oferta,
+  lançamento, serviços, depoimento, aniversário, casamento, Natal, viagem, retrô, antes e depois e comunicado —, cada um
+  em vertical, quadrado e horizontal e com 3 combinações de cores. Na aba **Modelos** é só trocar os textos (a letra se
+  ajusta ao espaço) e pôr as fotos e vídeos nas áreas marcadas: pelo botão, pelo "+" no reprodutor ou soltando o arquivo
+  em cima; dá para escolher várias fotos de uma vez. O resultado é um projeto comum, com tudo editável. "Outra versão"
+  refaz o mesmo conteúdo em outro formato ou em outras cores, e a exportação avisa se ficou alguma área vazia.
+- **43 transições novas** (77 no total): Luz (vazamento de luz, clarão, queima de filme…), Formas, Tinta e papel
+  (pincelada, papel rasgado…) e Distorção e glitch.
+- **27 efeitos novos** (142 no total), com a categoria **Atmosfera** (folhas de outono, tempestade, aurora boreal,
+  neblina, nevasca…) e mais opções de luz.
+- **Degradê nas formas**, com as duas cores, a transparência e o ângulo.
+- **Baixar do YouTube e do Instagram com a sua conta** (opcional): alguns vídeos o site só libera para quem está
+  conectado. "Minha conta" abre a página de login do próprio site; a sessão fica só neste computador e pode ser
+  desconectada a qualquer momento.
+
+### Corrigido
+- **Cores do vídeo exportado iguais às da prévia**: o arquivo saía sem a informação completa do padrão de cor e o
+  player adivinhava pelo tamanho. Em 1080p, fotos, textos e formas saíam com o tom levemente trocado (um vermelho ficava
+  mais alaranjado); em 480p e 540p isso acontecia com os vídeos. Agora tudo é exportado em BT.709, com a etiqueta
+  completa, e os vídeos de origem sem etiqueta seguem o mesmo critério da prévia.
+- **Efeito Virar** (espelhar a tela, na faixa de efeitos) fazia a exportação inteira falhar.
+- **Flash e Vinheta** (e os efeitos e filtros que usam vinheta) saíam diferentes da prévia: o flash estourava as cores em
+  vez de clarear para o branco, e a vinheta escurecia demais os cantos.
+- Efeitos em camada (neve, folhas, pétalas…) deixavam a imagem exportada levemente rosada.
+- **Download de vídeos**: quando o site recusava só o trecho escolhido (erro 403), agora o vídeo é baixado e cortado no
+  computador; o baixador faz uma atualização por vez (duas ao mesmo tempo podiam estragá-lo); mais formatos de link do
+  YouTube e do Instagram são aceitos, e o motivo da falha aparece com o que
+  fazer. Sobras de downloads interrompidos são apagadas sozinhas.
+
+### Testes
+- `scripts/headless/`: a interface inteira roda sem abrir janela; em cima dela, `test-modelos-ui.mjs`,
+  `test-efeitos-paridade.mjs` e `test-transicoes-paridade.mjs` comparam o vídeo exportado com a prévia.
+- Prévia × exportação conferida nos 142 efeitos (antes, só nos novos).
+- `scripts/autotest-v114.js` (modelos, cores, transições e efeitos no programa de verdade), `scripts/roda-autotests.mjs`
+  (vários testes de interface de uma vez) e `scripts/gen-amostras.mjs` (gera os arquivos de amostra).
+
 ## [1.13.1] — 2026-11-26
 
 ### Corrigido

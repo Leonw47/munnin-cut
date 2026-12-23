@@ -61,6 +61,14 @@ export function createYtdlp({ binDir, ffmpegDir, nodeExe, outDir, videoDir = out
 
   const readState = () => { try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { return {}; } };
   const writeState = (p) => { fs.mkdirSync(binDir, { recursive: true }); fs.writeFileSync(statePath, JSON.stringify({ ...readState(), ...p })); };
+  // programa fechado no meio de um download: a pasta temporária (às vezes com o vídeo inteiro) ficava para sempre
+  try {
+    for (const f of fs.readdirSync(os.tmpdir())) {
+      if (!/^munnin-yt-/.test(f)) continue;
+      const alvo = path.join(os.tmpdir(), f);
+      if (Date.now() - fs.statSync(alvo).mtimeMs > 86400e3) fs.rmSync(alvo, { recursive: true, force: true });
+    }
+  } catch { /* em uso: fica para a próxima */ }
 
   function run(args, opts = {}) {
     if (runner) return runner(args, opts);   // (testes: respostas prontas no lugar do yt-dlp)

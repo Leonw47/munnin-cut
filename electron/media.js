@@ -233,7 +233,10 @@ export function createMedia({ ffmpeg, ffprobe, cacheDir }) {
         prim: v.color_primaries === 'bt709' ? 'bt709' : 'bt2020',
         range: v.color_range === 'pc' ? 'pc' : 'tv',
       } : null,
-      pv: 2,
+      // sem a etiqueta de cor completa, o navegador (prévia) decide pelo tamanho: abaixo de 720 linhas BT.601, senão BT.709
+      matriz: type === 'video' && v && !HDR_TRC.has(v.color_transfer) && [v.color_space, v.color_transfer, v.color_primaries].some((x) => !x || x === 'unknown')
+        ? (v.height < 720 ? 'smpte170m' : 'bt709') : null,
+      pv: 3,
     };
   }
 

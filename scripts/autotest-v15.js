@@ -214,7 +214,7 @@ let ym = await waitFor(() => S().project.media.length > nY && S().project.media.
 await waitReady(ym ? [ym.id] : []);
 ym = ym && S().project.media.find((m) => m.id === ym.id);
 check('youtube_baixa_e_importa', !!ym && /Big Buck Bunny/.test(ym.name) && Math.abs(ym.duration - 11) < 1.2, ym && { name: ym.name, dur: ym.duration });
-const yc = ym && allClips().find((x) => x.mediaId === ym.id);
+const yc = ym && await waitFor(() => allClips().find((x) => x.mediaId === ym.id), 5000);
 check('youtube_entra_no_cursor', yc && Math.abs(yc.start - 3) < 0.05, yc);
 await sleep(500);
 await shot('v15_09_youtube_pronto');
